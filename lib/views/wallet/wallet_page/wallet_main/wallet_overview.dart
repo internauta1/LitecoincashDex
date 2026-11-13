@@ -75,6 +75,9 @@ class _WalletOverviewState extends State<WalletOverview> {
                   as PortfolioAssetsOverviewLoadSuccess
             : null;
 
+        final overviewUnavailable =
+            portfolioAssetsOverviewBloc.state is AssetOverviewLoadFailure;
+
         // Calculate the total balance from the SDK balances and market data
         // interfaces rather than the PortfolioGrowthBloc - limited coin
         // coverage and dependent on OHLC API request limits.
@@ -220,6 +223,8 @@ class _WalletOverviewState extends State<WalletOverview> {
                 : null,
             valueText: hideBalances && totalBalance != null
                 ? '\$$maskedBalanceText'
+                : overviewUnavailable
+                ? 'Unavailable'
                 : null,
             onTap: widget.onPortfolioGrowthPressed,
             onLongPress:
@@ -258,6 +263,8 @@ class _WalletOverviewState extends State<WalletOverview> {
                 : null,
             valueText: hideBalances && totalBalance != null
                 ? '\$$maskedBalanceText'
+                : overviewUnavailable
+                ? 'Unavailable'
                 : null,
             onTap: widget.onPortfolioProfitLossPressed,
             onLongPress:

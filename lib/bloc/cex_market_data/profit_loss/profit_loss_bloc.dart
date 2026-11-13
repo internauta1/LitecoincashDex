@@ -6,6 +6,7 @@ import 'package:bloc_concurrency/bloc_concurrency.dart';
 import 'package:equatable/equatable.dart';
 import 'package:komodo_defi_sdk/komodo_defi_sdk.dart';
 import 'package:logging/logging.dart';
+import 'package:web_dex/bloc/cex_market_data/common/read_request_scope.dart';
 import 'package:web_dex/bloc/cex_market_data/charts.dart';
 import 'package:web_dex/bloc/cex_market_data/common/update_frequency_backoff_strategy.dart';
 import 'package:web_dex/bloc/cex_market_data/profit_loss/profit_loss_repository.dart';
@@ -44,11 +45,19 @@ class ProfitLossBloc extends Bloc<ProfitLossEvent, ProfitLossState> {
 
   final _log = Logger('ProfitLossBloc');
   final UpdateFrequencyBackoffStrategy _backoffStrategy;
+  ReadRequestScope? _request;
+
+  @override
+  Future<void> close() {
+    _request?.cancel();
+    return super.close();
+  }
 
   void _onClearPortfolioProfitLoss(
     ProfitLossPortfolioChartClearRequested event,
     Emitter<ProfitLossState> emit,
   ) {
+    _request?.cancel();
     emit(const ProfitLossInitial());
   }
 
@@ -56,10 +65,14 @@ class ProfitLossBloc extends Bloc<ProfitLossEvent, ProfitLossState> {
     ProfitLossPortfolioChartLoadRequested event,
     Emitter<ProfitLossState> emit,
   ) async {
+    _request?.cancel();
+    final request = _request = ReadRequestScope();
     try {
       final supportedCoins = await event.coins.filterSupportedCoins();
+      request.check();
       final filteredEventCoins = event.coins.withoutTestCoins();
       final initialActiveCoins = await supportedCoins.removeInactiveCoins(_sdk);
+      request.check();
       if (supportedCoins.isEmpty && filteredEventCoins.length <= 1) {
         return emit(
           PortfolioProfitLossChartUnsupported(
@@ -69,29 +82,47 @@ class ProfitLossBloc extends Bloc<ProfitLossEvent, ProfitLossState> {
       }
 
       await _getProfitLossChart(
-        event,
-        initialActiveCoins,
-        useCache: true,
-      ).then(emit.call).catchError((Object error, StackTrace stackTrace) {
-        const errorMessage = 'Failed to load CACHED portfolio profit/loss';
-        _log.warning(errorMessage, error, stackTrace);
-      });
+            event,
+            initialActiveCoins,
+            useCache: true,
+            request: request,
+          )
+          .then((value) {
+            request.check();
+            if (!emit.isDone) emit(value);
+          })
+          .catchError((Object error, StackTrace stackTrace) {
+            request.check();
+            const errorMessage = 'Failed to load CACHED portfolio profit/loss';
+            _log.warning(errorMessage, error, stackTrace);
+          });
 
+      request.check();
       // Fetch the un-cached version of the chart to update the cache.
       if (supportedCoins.isNotEmpty) {
         await supportedCoins.waitForActivationThreshold(_sdk);
       }
+      request.check();
       final activeCoins = await supportedCoins.removeInactiveCoins(_sdk);
+      request.check();
       if (activeCoins.isNotEmpty) {
         await _getProfitLossChart(
-          event,
-          activeCoins,
-          useCache: false,
-        ).then(emit.call).catchError((Object e, StackTrace s) {
-          _log.severe('Failed to load uncached profit/loss chart', e, s);
-        });
+              event,
+              activeCoins,
+              useCache: false,
+              request: request,
+            )
+            .then((value) {
+              request.check();
+              if (!emit.isDone) emit(value);
+            })
+            .catchError((Object e, StackTrace s) {
+              request.check();
+              _log.severe('Failed to load uncached profit/loss chart', e, s);
+            });
       }
     } catch (_) {
+      if (request.isCancelled || emit.isDone) return;
       _log.warning('Failed to load portfolio profit/loss');
       if (!emit.isDone) {
         emit(
@@ -105,17 +136,19 @@ class ProfitLossBloc extends Bloc<ProfitLossEvent, ProfitLossState> {
       }
     }
 
+    if (request.isCancelled || emit.isDone) return;
     // Reset backoff strategy for new load request
     _backoffStrategy.reset();
 
     // Create periodic update stream with dynamic intervals
-    await _runPeriodicUpdates(event, emit);
+    await _runPeriodicUpdates(event, emit, request);
   }
 
   Future<ProfitLossState> _getProfitLossChart(
     ProfitLossPortfolioChartLoadRequested event,
     List<Coin> coins, {
     required bool useCache,
+    required ReadRequestScope request,
   }) async {
     // Do not let exceptions stop the periodic updates. Let the periodic stream
     // retry on the next failure instead of exiting.
@@ -124,7 +157,9 @@ class ProfitLossBloc extends Bloc<ProfitLossEvent, ProfitLossState> {
         event,
         coins,
         useCache: useCache,
+        request: request,
       );
+      request.check();
       final unCachedProfitIncrease = filteredChart.increase;
       final unCachedPercentageIncrease = filteredChart.percentageIncrease;
       return PortfolioProfitLossChartLoadSuccess(
@@ -138,6 +173,7 @@ class ProfitLossBloc extends Bloc<ProfitLossEvent, ProfitLossState> {
         isUpdating: false,
       );
     } catch (error, stackTrace) {
+      request.check();
       _log.shout('Failed periodic profit/loss chart update', error, stackTrace);
       return ProfitLossLoadFailure(
         error: TextError(
@@ -188,18 +224,23 @@ class ProfitLossBloc extends Bloc<ProfitLossEvent, ProfitLossState> {
     ProfitLossPortfolioChartLoadRequested event,
     List<Coin> coins, {
     bool useCache = true,
+    required ReadRequestScope request,
   }) async {
-    if (!await _sdk.auth.isSignedIn()) {
+    final signedIn = await _sdk.auth.isSignedIn();
+    request.check();
+    if (!signedIn) {
       _log.warning('Error loading profit/loss chart: User is not signed in');
       return ChartData.empty();
     }
 
     final supportedCoins = await coins.filterSupportedCoins();
+    request.check();
     if (supportedCoins.isEmpty) {
       _log.warning('No supported coins to load profit/loss chart for');
       return ChartData.empty();
     }
     final activeCoins = await supportedCoins.removeInactiveCoins(_sdk);
+    request.check();
     if (activeCoins.isEmpty) {
       _log.warning('No active coins to load profit/loss chart for');
       return ChartData.empty();
@@ -215,6 +256,7 @@ class ProfitLossBloc extends Bloc<ProfitLossEvent, ProfitLossState> {
             useCache: useCache,
           );
 
+          request.check();
           final firstNonZeroProfitLossIndex = profitLosses.indexWhere(
             (element) => element.profitLoss != 0,
           );
@@ -235,6 +277,7 @@ class ProfitLossBloc extends Bloc<ProfitLossEvent, ProfitLossState> {
       }),
     );
 
+    request.check();
     chartsList.removeWhere((element) => element.isEmpty);
     return Charts.merge(chartsList)..sort((a, b) => a.x.compareTo(b.x));
   }
@@ -256,9 +299,10 @@ class ProfitLossBloc extends Bloc<ProfitLossEvent, ProfitLossState> {
   Future<void> _runPeriodicUpdates(
     ProfitLossPortfolioChartLoadRequested event,
     Emitter<ProfitLossState> emit,
+    ReadRequestScope request,
   ) async {
     while (true) {
-      if (isClosed || emit.isDone) {
+      if (request.isCancelled || isClosed || emit.isDone) {
         _log.fine('Stopping profit/loss periodic updates: bloc closed.');
         break;
       }
@@ -266,9 +310,9 @@ class ProfitLossBloc extends Bloc<ProfitLossEvent, ProfitLossState> {
         break;
       }
       try {
-        await Future.delayed(_backoffStrategy.getNextInterval());
+        await request.wait(_backoffStrategy.getNextInterval());
 
-        if (isClosed || emit.isDone) {
+        if (request.isCancelled || isClosed || emit.isDone) {
           _log.fine(
             'Skipping profit/loss periodic update: bloc closed during delay.',
           );
@@ -279,7 +323,9 @@ class ProfitLossBloc extends Bloc<ProfitLossEvent, ProfitLossState> {
         }
 
         final supportedCoins = await event.coins.filterSupportedCoins();
+        request.check();
         final activeCoins = await supportedCoins.removeInactiveCoins(_sdk);
+        request.check();
         if (_isStalePeriodicUpdate(event.selectedPeriod, stage: 'pre-fetch')) {
           break;
         }
@@ -287,12 +333,15 @@ class ProfitLossBloc extends Bloc<ProfitLossEvent, ProfitLossState> {
           event,
           activeCoins,
           useCache: false,
+          request: request,
         );
         if (_isStalePeriodicUpdate(event.selectedPeriod, stage: 'pre-emit')) {
           break;
         }
-        emit(updatedChartState);
+        request.check();
+        if (!emit.isDone) emit(updatedChartState);
       } catch (error, stackTrace) {
+        if (request.isCancelled || emit.isDone) return;
         if (_isStalePeriodicUpdate(event.selectedPeriod, stage: 'error')) {
           break;
         }

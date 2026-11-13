@@ -23,9 +23,7 @@ class InvestmentRepository {
     List<Coin> coins,
   ) async {
     final fetchCoinProfitFutures = coins.map<Future<FiatValue>>((coin) async {
-      // Catch errors that occur for single coins and exclude them from the
-      // total so that transaction fetching errors for a single coin do not
-      // affect the total investment calculation.
+      // A partial history cannot establish a complete investment total.
       try {
         final profitLoss = await _profitLossRepository.getProfitLoss(
           coin.id,
@@ -46,9 +44,9 @@ class InvestmentRepository {
         );
 
         return totalPurchased;
-      } catch (e, s) {
-        _log.shout('Failed to calculate total investment', e, s);
-        return FiatValue.usd(0);
+      } catch (_) {
+        _log.warning('Investment history is unavailable');
+        rethrow;
       }
     });
 

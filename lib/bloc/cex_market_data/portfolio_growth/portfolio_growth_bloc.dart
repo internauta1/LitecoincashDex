@@ -5,6 +5,7 @@ import 'package:bloc_concurrency/bloc_concurrency.dart';
 import 'package:equatable/equatable.dart';
 import 'package:komodo_defi_sdk/komodo_defi_sdk.dart';
 import 'package:logging/logging.dart';
+import 'package:web_dex/bloc/cex_market_data/common/read_request_scope.dart';
 import 'package:web_dex/bloc/cex_market_data/charts.dart';
 import 'package:web_dex/bloc/cex_market_data/common/update_frequency_backoff_strategy.dart';
 import 'package:web_dex/bloc/cex_market_data/portfolio_growth/portfolio_growth_repository.dart';
@@ -12,7 +13,6 @@ import 'package:web_dex/bloc/coins_bloc/asset_coin_extension.dart';
 import 'package:web_dex/mm2/mm2_api/rpc/base.dart';
 import 'package:web_dex/model/coin.dart';
 import 'package:web_dex/model/text_error.dart';
-import 'package:web_dex/shared/utils/kdf_error_display.dart';
 
 part 'portfolio_growth_event.dart';
 part 'portfolio_growth_state.dart';
@@ -45,11 +45,19 @@ class PortfolioGrowthBloc
   final KomodoDefiSdk _sdk;
   final _log = Logger('PortfolioGrowthBloc');
   final UpdateFrequencyBackoffStrategy _backoffStrategy;
+  ReadRequestScope? _request;
+
+  @override
+  Future<void> close() {
+    _request?.cancel();
+    return super.close();
+  }
 
   void _onClearPortfolioGrowth(
     PortfolioGrowthClearRequested event,
     Emitter<PortfolioGrowthState> emit,
   ) {
+    _request?.cancel();
     emit(const PortfolioGrowthInitial());
   }
 
@@ -118,71 +126,59 @@ class PortfolioGrowthBloc
     PortfolioGrowthLoadRequested event,
     Emitter<PortfolioGrowthState> emit,
   ) async {
+    _request?.cancel();
+    final request = _request = ReadRequestScope();
     try {
-      final List<Coin> coins = await event.coins.filterSupportedCoins(
-        (coin) => _portfolioGrowthRepository.isCoinChartSupported(
+      final coins = await event.coins.filterSupportedCoins((coin) async {
+        request.check();
+        return _portfolioGrowthRepository.isCoinChartSupported(
           coin.id,
           event.fiatCoinId,
-        ),
-      );
-      // Charts for individual coins (coin details) are parsed here as well,
-      // and should be hidden if not supported.
-      final filteredEventCoins = event.coins.withoutTestCoins();
-      if (coins.isEmpty && filteredEventCoins.length <= 1) {
-        final (
-          int totalCoins,
-          int coinsWithKnownBalance,
-          int coinsWithKnownBalanceAndFiat,
-        ) = _calculateCoinProgressCounters(
-          filteredEventCoins,
         );
-        return emit(
+      });
+      request.check();
+      final filtered = event.coins.withoutTestCoins();
+      if (coins.isEmpty && filtered.length <= 1) {
+        final (total, balances, prices) = _calculateCoinProgressCounters(
+          filtered,
+        );
+        emit(
           PortfolioGrowthChartUnsupported(
             selectedPeriod: event.selectedPeriod,
-            totalCoins: totalCoins,
-            coinsWithKnownBalance: coinsWithKnownBalance,
-            coinsWithKnownBalanceAndFiat: coinsWithKnownBalanceAndFiat,
+            totalCoins: total,
+            coinsWithKnownBalance: balances,
+            coinsWithKnownBalanceAndFiat: prices,
           ),
         );
+        return;
       }
-
-      await _loadChart(
-        filteredEventCoins,
-        event,
-        useCache: true,
-      ).then(emit.call).catchError((Object error, StackTrace stackTrace) {
-        const errorMessage = 'Failed to load cached chart';
-        _log.warning(errorMessage, error, stackTrace);
-        // ignore cached errors, as the periodic refresh attempts should recover
-        // at the cost of a longer first loading time.
-      });
-
-      // In case most coins are activating on wallet startup, wait for at least
-      // 50% of the coins to be enabled before attempting to load the uncached
-      // chart.
-      await filteredEventCoins.waitForActivationThreshold(_sdk);
-      // Only remove inactivate/activating coins after an attempt to load the
-      // cached chart, as the cached chart may contain inactive coins.
-      await _loadChart(
-        filteredEventCoins,
-        event,
-        useCache: false,
-      ).then(emit.call).catchError((Object error, StackTrace stackTrace) {
-        _log.warning('Transaction history chart refresh failed');
-        if (!emit.isDone) {
-          emit(_failure(event.selectedPeriod, filteredEventCoins));
-        }
-      });
+      try {
+        final cached = await _loadChart(
+          filtered,
+          event,
+          request,
+          useCache: true,
+        );
+        request.check();
+        if (!emit.isDone) emit(cached);
+      } catch (_) {
+        request.check();
+        // Missing cached data is retried through the authoritative read below.
+      }
+      request.check();
+      await filtered.waitForActivationThreshold(_sdk);
+      request.check();
+      final fresh = await _loadChart(filtered, event, request, useCache: false);
+      request.check();
+      if (!emit.isDone) emit(fresh);
     } catch (_) {
+      if (request.isCancelled || emit.isDone) return;
       _log.warning('Portfolio growth request failed');
-      if (!emit.isDone) emit(_failure(event.selectedPeriod, event.coins));
+      emit(_failure(event.selectedPeriod, event.coins));
     }
-
-    // Reset backoff strategy for new load request
+    if (request.isCancelled || emit.isDone) return;
     _backoffStrategy.reset();
-
-    // Create periodic update stream with dynamic intervals
-    await _runPeriodicUpdates(event, emit);
+    await _runPeriodicUpdates(event, emit, request);
   }
 
   GrowthChartLoadFailure _failure(Duration period, List<Coin> coins) {
@@ -200,10 +196,12 @@ class PortfolioGrowthBloc
 
   Future<PortfolioGrowthState> _loadChart(
     List<Coin> coins,
-    PortfolioGrowthLoadRequested event, {
+    PortfolioGrowthLoadRequested event,
+    ReadRequestScope request, {
     required bool useCache,
   }) async {
     final chartCoins = useCache ? coins : await coins.removeInactiveCoins(_sdk);
+    request.check();
     final chart = await _portfolioGrowthRepository.getPortfolioGrowthChart(
       chartCoins,
       fiatCoinId: event.fiatCoinId,
@@ -211,21 +209,20 @@ class PortfolioGrowthBloc
       useCache: useCache,
     );
 
+    request.check();
     if (useCache && chart.isEmpty) {
       return state;
     }
 
+    request.check();
     final totalBalance = coins.totalLastKnownUsdBalance(_sdk);
     final totalChange24h = await coins.totalChange24h(_sdk);
+    request.check();
     final percentageChange24h = await coins.percentageChange24h(_sdk);
 
-    final (
-      int totalCoins,
-      int coinsWithKnownBalance,
-      int coinsWithKnownBalanceAndFiat,
-    ) = _calculateCoinProgressCounters(
-      coins,
-    );
+    request.check();
+    final (totalCoins, coinsWithKnownBalance, coinsWithKnownBalanceAndFiat) =
+        _calculateCoinProgressCounters(coins);
 
     return PortfolioGrowthChartLoadSuccess(
       portfolioGrowth: chart,
@@ -243,24 +240,32 @@ class PortfolioGrowthBloc
 
   Future<(ChartData, List<Coin>)> _fetchPortfolioGrowthChart(
     PortfolioGrowthLoadRequested event,
+    ReadRequestScope request,
   ) async {
     // Do not let transaction loading exceptions stop the periodic updates
     try {
-      final supportedCoins = await event.coins.filterSupportedCoins(
-        (coin) => _portfolioGrowthRepository.isCoinChartSupported(
+      final supportedCoins = await event.coins.filterSupportedCoins((
+        coin,
+      ) async {
+        request.check();
+        return _portfolioGrowthRepository.isCoinChartSupported(
           coin.id,
           event.fiatCoinId,
-        ),
-      );
+        );
+      });
+      request.check();
       final coins = await supportedCoins.removeInactiveCoins(_sdk);
+      request.check();
       final chart = await _portfolioGrowthRepository.getPortfolioGrowthChart(
         coins,
         fiatCoinId: event.fiatCoinId,
         walletId: event.walletId,
         useCache: false,
       );
+      request.check();
       return (chart, coins);
     } catch (_) {
+      request.check();
       _log.warning('Portfolio growth data is unavailable on periodic update');
       rethrow;
     }
@@ -270,23 +275,23 @@ class PortfolioGrowthBloc
     ChartData growthChart,
     Duration selectedPeriod,
     List<Coin> coins,
+    ReadRequestScope request,
   ) async {
+    request.check();
     if (growthChart.isEmpty && state is PortfolioGrowthChartLoadSuccess) {
       return state;
     }
 
     final percentageIncrease = growthChart.percentageIncrease;
+    request.check();
     final totalBalance = coins.totalLastKnownUsdBalance(_sdk);
     final totalChange24h = await coins.totalChange24h(_sdk);
+    request.check();
     final percentageChange24h = await coins.percentageChange24h(_sdk);
 
-    final (
-      int totalCoins,
-      int coinsWithKnownBalance,
-      int coinsWithKnownBalanceAndFiat,
-    ) = _calculateCoinProgressCounters(
-      coins,
-    );
+    request.check();
+    final (totalCoins, coinsWithKnownBalance, coinsWithKnownBalanceAndFiat) =
+        _calculateCoinProgressCounters(coins);
 
     return PortfolioGrowthChartLoadSuccess(
       portfolioGrowth: growthChart,
@@ -327,51 +332,26 @@ class PortfolioGrowthBloc
   Future<void> _runPeriodicUpdates(
     PortfolioGrowthLoadRequested event,
     Emitter<PortfolioGrowthState> emit,
+    ReadRequestScope request,
   ) async {
-    while (true) {
-      if (isClosed || emit.isDone) {
-        _log.fine('Stopping portfolio growth periodic updates: bloc closed.');
-        break;
-      }
+    while (!request.isCancelled && !isClosed && !emit.isDone) {
       try {
-        await Future.delayed(_backoffStrategy.getNextInterval());
-
-        if (isClosed || emit.isDone) {
-          _log.fine(
-            'Skipping portfolio growth periodic update: bloc closed during delay.',
-          );
-          break;
-        }
-
-        final (chart, coins) = await _fetchPortfolioGrowthChart(event);
-        emit(
-          await _handlePortfolioGrowthUpdate(
-            chart,
-            event.selectedPeriod,
-            coins,
-          ),
+        await request.wait(_backoffStrategy.getNextInterval());
+        if (emit.isDone) return;
+        final (chart, coins) = await _fetchPortfolioGrowthChart(event, request);
+        request.check();
+        final updated = await _handlePortfolioGrowthUpdate(
+          chart,
+          event.selectedPeriod,
+          coins,
+          request,
         );
-      } catch (error, stackTrace) {
-        _log.shout('Failed to load portfolio growth', error, stackTrace);
-        final (
-          int totalCoins,
-          int coinsWithKnownBalance,
-          int coinsWithKnownBalanceAndFiat,
-        ) = _calculateCoinProgressCounters(
-          event.coins.withoutTestCoins(),
-        );
-        emit(
-          GrowthChartLoadFailure(
-            error: TextError(
-              error: formatKdfUserFacingError(error),
-              technicalDetails: extractKdfTechnicalDetails(error),
-            ),
-            selectedPeriod: event.selectedPeriod,
-            totalCoins: totalCoins,
-            coinsWithKnownBalance: coinsWithKnownBalance,
-            coinsWithKnownBalanceAndFiat: coinsWithKnownBalanceAndFiat,
-          ),
-        );
+        request.check();
+        if (!emit.isDone) emit(updated);
+      } catch (_) {
+        if (request.isCancelled || emit.isDone) return;
+        _log.warning('Portfolio growth data is unavailable');
+        emit(_failure(event.selectedPeriod, event.coins));
       }
     }
   }

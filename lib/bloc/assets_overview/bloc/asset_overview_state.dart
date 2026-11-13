@@ -26,15 +26,15 @@ class AssetOverviewLoadSuccess extends AssetOverviewState {
   final EntityWithValue totalValue;
   final EntityWithValue totalInvestment;
   final EntityWithValue profitAmount;
-  final double investmentReturnPercentage;
+  final double? investmentReturnPercentage;
 
   @override
   List<Object?> get props => [
-        totalValue,
-        totalInvestment,
-        profitAmount,
-        investmentReturnPercentage,
-      ];
+    totalValue,
+    totalInvestment,
+    profitAmount,
+    investmentReturnPercentage,
+  ];
 }
 
 class AssetOverviewLoadFailure extends AssetOverviewState {
@@ -61,17 +61,17 @@ class PortfolioAssetsOverviewLoadSuccess extends AssetOverviewState {
   final EntityWithValue totalInvestment;
   final EntityWithValue totalValue;
   final EntityWithValue profitAmount;
-  final double profitIncreasePercentage;
+  final double? profitIncreasePercentage;
 
   int get assetsCount => selectedAssetIds.length;
 
   @override
   List<Object?> get props => [
-        selectedAssetIds,
-        assetPortionPercentages,
-        totalInvestment,
-        totalValue,
-        profitAmount,
-        profitIncreasePercentage,
-      ];
+    selectedAssetIds,
+    assetPortionPercentages,
+    totalInvestment,
+    totalValue,
+    profitAmount,
+    profitIncreasePercentage,
+  ];
 }

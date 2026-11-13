@@ -4,6 +4,7 @@ import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
 import 'package:komodo_defi_sdk/komodo_defi_sdk.dart';
 import 'package:logging/logging.dart';
+import 'package:web_dex/bloc/cex_market_data/common/read_request_scope.dart';
 import 'package:web_dex/bloc/assets_overview/investment_repository.dart';
 import 'package:web_dex/bloc/cex_market_data/profit_loss/models/fiat_value.dart';
 import 'package:web_dex/bloc/cex_market_data/profit_loss/models/profit_loss.dart';
@@ -34,11 +35,18 @@ class AssetOverviewBloc extends Bloc<AssetOverviewEvent, AssetOverviewState> {
   final KomodoDefiSdk _sdk;
   final _log = Logger('AssetOverviewBloc');
   Timer? _updateTimer;
+  ReadRequestScope? _request;
+
+  ReadRequestScope _beginRequest() {
+    _request?.cancel();
+    return _request = ReadRequestScope();
+  }
 
   Future<void> _onLoad(
     AssetOverviewLoadRequested event,
     Emitter<AssetOverviewState> emit,
   ) async {
+    final request = _beginRequest();
     emit(const AssetOverviewLoadInProgress());
 
     try {
@@ -48,13 +56,17 @@ class AssetOverviewBloc extends Bloc<AssetOverviewEvent, AssetOverviewState> {
         event.walletId,
       );
 
+      request.check();
       final totalInvestment = await _investmentRepository
           .calculateTotalInvestment(event.walletId, [event.coin]);
 
+      request.check();
       final profitAmount = profitLosses.lastOrNull?.profitLoss ?? 0.0;
       // The percent which the user has gained or lost on their investment
-      final investmentReturnPercentage =
-          (profitAmount / totalInvestment.value) * 100;
+      final investmentReturnPercentage = _calculateInvestmentReturnPercentage(
+        profitAmount,
+        totalInvestment,
+      );
 
       emit(
         AssetOverviewLoadSuccess(
@@ -66,11 +78,14 @@ class AssetOverviewBloc extends Bloc<AssetOverviewEvent, AssetOverviewState> {
           investmentReturnPercentage: investmentReturnPercentage,
         ),
       );
-    } catch (e, s) {
-      _log.shout('Failed to load asset overview', e, s);
-      if (state is! AssetOverviewLoadSuccess) {
-        emit(AssetOverviewLoadFailure(error: e.toString()));
-      }
+    } catch (_) {
+      if (request.isCancelled || emit.isDone) return;
+      _log.warning('Asset overview is unavailable');
+      emit(
+        const AssetOverviewLoadFailure(
+          error: 'Portfolio data is unavailable. Try again later.',
+        ),
+      );
     }
   }
 
@@ -78,6 +93,7 @@ class AssetOverviewBloc extends Bloc<AssetOverviewEvent, AssetOverviewState> {
     AssetOverviewClearRequested event,
     Emitter<AssetOverviewState> emit,
   ) async {
+    _request?.cancel();
     emit(const AssetOverviewInitial());
     _updateTimer?.cancel();
     _updateTimer = null;
@@ -87,6 +103,7 @@ class AssetOverviewBloc extends Bloc<AssetOverviewEvent, AssetOverviewState> {
     PortfolioAssetsOverviewLoadRequested event,
     Emitter<AssetOverviewState> emit,
   ) async {
+    final request = _beginRequest();
     try {
       if (event.coins.isEmpty) {
         _log.warning('No coins to load portfolio overview for');
@@ -94,6 +111,7 @@ class AssetOverviewBloc extends Bloc<AssetOverviewEvent, AssetOverviewState> {
       }
 
       final supportedCoins = await event.coins.filterSupportedCoins();
+      request.check();
       if (supportedCoins.isEmpty) {
         _log.warning('No supported coins to load portfolio overview for');
         return;
@@ -101,38 +119,34 @@ class AssetOverviewBloc extends Bloc<AssetOverviewEvent, AssetOverviewState> {
 
       await supportedCoins.waitForActivationThreshold(_sdk);
 
+      request.check();
       final activeCoins = await supportedCoins.removeInactiveCoins(_sdk);
+      request.check();
       if (activeCoins.isEmpty) {
         _log.warning('No active coins to load portfolio overview for');
         return;
       }
 
-      final profitLossesFutures = activeCoins.map((coin) async {
-        // Catch errors that occur for single coins and exclude them from the
-        // total so that transaction fetching errors for a single coin do not
-        // affect the total investment calculation.
-        try {
-          return await _profitLossRepository.getProfitLoss(
-            coin.id,
-            'USDT',
-            event.walletId,
-          );
-        } catch (e, s) {
-          _log.shout('Failed to fetch profit/loss for ${coin.id.id}', e, s);
-          return Future.value(<ProfitLoss>[]);
-        }
-      });
+      final profitLossesFutures = activeCoins.map(
+        (coin) => _profitLossRepository.getProfitLoss(
+          coin.id,
+          'USDT',
+          event.walletId,
+        ),
+      );
 
       final profitLosses = await Future.wait(profitLossesFutures);
 
+      request.check();
       final totalInvestment = await _investmentRepository
           .calculateTotalInvestment(event.walletId, activeCoins);
 
+      request.check();
       final profitAmount = profitLosses.fold(0.0, (sum, item) {
         return sum + (item.lastOrNull?.profitLoss ?? 0.0);
       });
 
-      final double portfolioInvestmentReturnPercentage =
+      final double? portfolioInvestmentReturnPercentage =
           _calculateInvestmentReturnPercentage(profitAmount, totalInvestment);
       // Total profit / total purchase amount
       final assetPortionPercentages = _calculateAssetPortionPercentages(
@@ -150,23 +164,29 @@ class AssetOverviewBloc extends Bloc<AssetOverviewEvent, AssetOverviewState> {
           profitIncreasePercentage: portfolioInvestmentReturnPercentage,
         ),
       );
-    } catch (e, s) {
-      _log.shout('Failed to load portfolio assets overview', e, s);
-      if (state is! PortfolioAssetsOverviewLoadSuccess) {
-        emit(AssetOverviewLoadFailure(error: e.toString()));
-      }
+    } catch (_) {
+      if (request.isCancelled || emit.isDone) return;
+      _log.warning('Portfolio overview is unavailable');
+      emit(
+        const AssetOverviewLoadFailure(
+          error: 'Portfolio data is unavailable. Try again later.',
+        ),
+      );
     }
   }
 
-  double _calculateInvestmentReturnPercentage(
+  double? _calculateInvestmentReturnPercentage(
     double profitAmount,
     FiatValue totalInvestment,
   ) {
-    if (totalInvestment.value == 0) return 0.0;
+    if (!profitAmount.isFinite || !totalInvestment.value.isFinite) return null;
+    if (totalInvestment.value == 0) return profitAmount == 0 ? 0.0 : null;
 
     final portfolioInvestmentReturnPercentage =
         (profitAmount / totalInvestment.value) * 100;
-    return portfolioInvestmentReturnPercentage;
+    return portfolioInvestmentReturnPercentage.isFinite
+        ? portfolioInvestmentReturnPercentage
+        : null;
   }
 
   Future<void> _onSubscribe(
@@ -175,6 +195,7 @@ class AssetOverviewBloc extends Bloc<AssetOverviewEvent, AssetOverviewState> {
   ) async {
     add(AssetOverviewLoadRequested(coin: event.coin, walletId: event.walletId));
 
+    _request?.cancel();
     _updateTimer?.cancel();
     _updateTimer = Timer.periodic(event.updateFrequency, (_) {
       add(
@@ -194,6 +215,7 @@ class AssetOverviewBloc extends Bloc<AssetOverviewEvent, AssetOverviewState> {
       ),
     );
 
+    _request?.cancel();
     _updateTimer?.cancel();
     _updateTimer = Timer.periodic(event.updateFrequency, (_) {
       add(
@@ -209,6 +231,7 @@ class AssetOverviewBloc extends Bloc<AssetOverviewEvent, AssetOverviewState> {
     AssetOverviewUnsubscriptionRequested event,
     Emitter<AssetOverviewState> emit,
   ) async {
+    _request?.cancel();
     _updateTimer?.cancel();
     _updateTimer = null;
   }
@@ -217,6 +240,7 @@ class AssetOverviewBloc extends Bloc<AssetOverviewEvent, AssetOverviewState> {
     PortfolioAssetsOverviewUnsubscriptionRequested event,
     Emitter<AssetOverviewState> emit,
   ) async {
+    _request?.cancel();
     _updateTimer?.cancel();
     _updateTimer = null;
   }
@@ -226,6 +250,8 @@ class AssetOverviewBloc extends Bloc<AssetOverviewEvent, AssetOverviewState> {
 
     final oldestValue = profitLosses.first.fiatPrice.value;
     final newestValue = profitLosses.last.fiatPrice.value;
+
+    if (oldestValue == 0) return 0.0;
 
     if (oldestValue < 0 && newestValue >= 0) {
       final double totalChange = newestValue + oldestValue.abs();
@@ -241,6 +267,10 @@ class AssetOverviewBloc extends Bloc<AssetOverviewEvent, AssetOverviewState> {
   ) {
     final Map<String, double> assetPortionPercentages = {};
 
+    if (totalProfit == 0 || !totalProfit.isFinite) {
+      return assetPortionPercentages;
+    }
+
     for (final coinProfitLosses in profitLosses) {
       if (coinProfitLosses.isNotEmpty) {
         final coinId = coinProfitLosses.first.coin;
@@ -254,6 +284,7 @@ class AssetOverviewBloc extends Bloc<AssetOverviewEvent, AssetOverviewState> {
 
   @override
   Future<void> close() {
+    _request?.cancel();
     _updateTimer?.cancel();
     return super.close();
   }

@@ -65,6 +65,7 @@ class _WalletMainState extends State<WalletMain> with TickerProviderStateMixin {
   final ScrollController _scrollController = ScrollController();
   late final Stopwatch _walletListStopwatch;
   bool _walletHalfLogged = false;
+  int _walletDataGeneration = 0;
 
   void _initTabController(bool authenticated) {
     _tabController = TabController(length: authenticated ? 3 : 2, vsync: this)
@@ -102,6 +103,7 @@ class _WalletMainState extends State<WalletMain> with TickerProviderStateMixin {
 
   @override
   void dispose() {
+    _walletDataGeneration++;
     _walletSubscription?.cancel();
     _popupDispatcher?.close();
     _popupDispatcher = null;
@@ -211,6 +213,7 @@ class _WalletMainState extends State<WalletMain> with TickerProviderStateMixin {
   }
 
   Future<void> _loadWalletData(String walletId) async {
+    final generation = ++_walletDataGeneration;
     final portfolioGrowthBloc = context.read<PortfolioGrowthBloc>();
     final profitLossBloc = context.read<ProfitLossBloc>();
     final assetOverviewBloc = context.read<AssetOverviewBloc>();
@@ -224,6 +227,11 @@ class _WalletMainState extends State<WalletMain> with TickerProviderStateMixin {
     // TODO: update to event-based approach based on soon-to-be-implemented
     // balance events from the SDK
     final walletCoins = await sdk.getWalletCoins();
+    if (!mounted ||
+        generation != _walletDataGeneration ||
+        context.read<AuthBloc>().state.currentUser?.wallet.id != walletId) {
+      return;
+    }
 
     portfolioGrowthBloc.add(
       PortfolioGrowthLoadRequested(
@@ -254,6 +262,7 @@ class _WalletMainState extends State<WalletMain> with TickerProviderStateMixin {
   }
 
   void _clearWalletData() {
+    _walletDataGeneration++;
     final portfolioGrowthBloc = context.read<PortfolioGrowthBloc>();
     final profitLossBloc = context.read<ProfitLossBloc>();
     final assetOverviewBloc = context.read<AssetOverviewBloc>();
