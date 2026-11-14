@@ -77,6 +77,17 @@ class MainMenuBarMobile extends StatelessWidget {
                       ),
                     ),
                   ),
+                  if (state.mmBotSettings.isMMBotEnabled)
+                    Expanded(
+                      child: Tooltip(
+                        message: tradingTooltipMessage(),
+                        child: MainMenuBarMobileItem(
+                          value: MainMenuValue.marketMakerBot,
+                          enabled: tradingEnabled && !isHardwareWallet,
+                          isActive: selected == MainMenuValue.marketMakerBot,
+                        ),
+                      ),
+                    ),
                   // NFTs ship on web and native desktop. Native mobile is
                   // excluded until the mobile NFT flows are ready. This bar is
                   // also the narrow-viewport layout on web, so the gate is on

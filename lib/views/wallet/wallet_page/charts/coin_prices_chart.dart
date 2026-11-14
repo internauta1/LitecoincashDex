@@ -103,6 +103,11 @@ class PriceChartPage extends StatelessWidget {
                         return const Center(child: CircularProgressIndicator());
                       } else if (state.status == PriceChartStatus.success ||
                           state.hasData) {
+                        if (!state.hasData) {
+                          return const Center(
+                            child: Text('No price data for this period.'),
+                          );
+                        }
                         final coinsData = state.data;
 
                         final (labelCount, labelDateFormat) =

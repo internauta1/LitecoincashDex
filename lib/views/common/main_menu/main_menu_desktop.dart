@@ -101,6 +101,19 @@ class _MainMenuDesktopState extends State<MainMenuDesktop> {
                                 ),
                               ),
                             ),
+                            if (settingsState.mmBotSettings.isMMBotEnabled)
+                              Tooltip(
+                                message: tradingTooltipMessage(),
+                                child: DesktopMenuDesktopItem(
+                                  key: const Key('main-menu-trading-bot'),
+                                  menu: MainMenuValue.marketMakerBot,
+                                  onTap: onTapItem,
+                                  enabled: tradingEnabled && !isHardwareWallet,
+                                  isSelected: _checkSelectedItem(
+                                    MainMenuValue.marketMakerBot,
+                                  ),
+                                ),
+                              ),
                             // NFTs ship on web and native desktop. Native
                             // mobile is excluded until the mobile NFT flows
                             // are ready.

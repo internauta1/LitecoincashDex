@@ -2,6 +2,7 @@
 // No wallet, KDF, network, or real transaction data is used.
 import 'dart:async';
 
+import 'package:komodo_defi_local_auth/komodo_defi_local_auth.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:komodo_defi_sdk/komodo_defi_sdk.dart';
 import 'package:komodo_defi_types/komodo_defi_types.dart';
@@ -16,6 +17,8 @@ import 'package:web_dex/bloc/cex_market_data/portfolio_growth/portfolio_growth_r
 import 'package:web_dex/bloc/cex_market_data/profit_loss/profit_loss_bloc.dart';
 import 'package:web_dex/bloc/cex_market_data/common/read_request_scope.dart';
 import '../test_units/tests/utils/test_util.dart';
+
+class _Auth extends Mock implements KomodoDefiLocalAuth {}
 
 class _Sdk extends Mock implements KomodoDefiSdk {}
 
@@ -169,6 +172,66 @@ void main() {
     expect(bloc.state, isA<ProfitLossInitial>());
     verifyZeroInteractions(profit);
   });
+
+  for (final providerFails in [true, false]) {
+    test(
+      'empty cached P&L awaits fresh history (failure: $providerFails)',
+      () async {
+        final sdk = _Sdk();
+        final active = _Active();
+        final auth = _Auth();
+        final profit = _Profit();
+        when(() => sdk.activatedAssetsCache).thenReturn(active);
+        when(
+          () => active.getActivatedAssetIds(),
+        ).thenAnswer((_) async => {coin.id});
+        when(() => sdk.auth).thenReturn(auth);
+        when(() => auth.isSignedIn()).thenAnswer((_) async => true);
+        when(
+          () => sdk.waitForEnabledAssetsToPassThreshold({coin.id}),
+        ).thenAnswer((_) async => true);
+        when(
+          () => profit.getProfitLoss(coin.id, 'USDT', wallet),
+        ).thenAnswer((_) async => []);
+        final started = Completer<void>();
+        final fresh = Completer<List<ProfitLoss>>();
+        when(
+          () => profit.getProfitLoss(coin.id, 'USDT', wallet, useCache: false),
+        ).thenAnswer((_) {
+          started.complete();
+          return fresh.future;
+        });
+        final bloc = ProfitLossBloc(profit, sdk);
+        addTearDown(bloc.close);
+        bloc.add(
+          ProfitLossPortfolioChartLoadRequested(
+            coins: [coin],
+            fiatCoinId: 'USDT',
+            selectedPeriod: const Duration(hours: 1),
+            walletId: wallet,
+          ),
+        );
+        await started.future.timeout(const Duration(seconds: 3));
+        final provisional = bloc.state;
+        final result = bloc.stream.firstWhere(
+          (s) =>
+              s is ProfitLossLoadFailure ||
+              s is PortfolioProfitLossChartLoadSuccess,
+        );
+        if (providerFails) {
+          fresh.completeError(StateError('synthetic unavailable'));
+        } else {
+          fresh.complete([]);
+        }
+        if (providerFails) {
+          expect(await result, isA<ProfitLossLoadFailure>());
+        } else {
+          expect(await result, isA<PortfolioProfitLossChartLoadSuccess>());
+        }
+        expect(provisional, isA<PortfolioProfitLossChartLoadInProgress>());
+      },
+    );
+  }
 
   test('a genuine empty history is still zero investment', () async {
     final profit = _Profit();

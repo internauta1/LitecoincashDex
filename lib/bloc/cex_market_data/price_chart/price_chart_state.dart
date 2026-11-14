@@ -14,7 +14,7 @@ final class PriceChartState extends Equatable {
   //!
   final Duration selectedPeriod;
 
-  bool get hasData => data.isNotEmpty;
+  bool get hasData => data.any((series) => series.data.isNotEmpty);
 
   const PriceChartState({
     this.status = PriceChartStatus.initial,

@@ -101,6 +101,10 @@ class PortfolioProfitLossChartState extends State<PortfolioProfitLossChart> {
           );
         }
 
+        if (state is PortfolioProfitLossChartLoadInProgress ||
+            state is ProfitLossInitial) {
+          return const Center(child: CircularProgressIndicator());
+        }
         if (state is PortfolioProfitLossChartUnsupported) {
           return const Center(
             child: Text('Portfolio history is not supported for this asset.'),

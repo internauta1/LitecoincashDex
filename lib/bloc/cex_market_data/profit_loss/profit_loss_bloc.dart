@@ -81,21 +81,24 @@ class ProfitLossBloc extends Bloc<ProfitLossEvent, ProfitLossState> {
         );
       }
 
-      await _getProfitLossChart(
-            event,
-            initialActiveCoins,
-            useCache: true,
-            request: request,
-          )
-          .then((value) {
-            request.check();
-            if (!emit.isDone) emit(value);
-          })
-          .catchError((Object error, StackTrace stackTrace) {
-            request.check();
-            const errorMessage = 'Failed to load CACHED portfolio profit/loss';
-            _log.warning(errorMessage, error, stackTrace);
-          });
+      final cached = await _getProfitLossChart(
+        event,
+        initialActiveCoins,
+        useCache: true,
+        request: request,
+      );
+      request.check();
+      if (emit.isDone) return;
+      if (cached is PortfolioProfitLossChartLoadSuccess &&
+          cached.profitLossChart.isNotEmpty) {
+        emit(cached);
+      } else {
+        emit(
+          PortfolioProfitLossChartLoadInProgress(
+            selectedPeriod: event.selectedPeriod,
+          ),
+        );
+      }
 
       request.check();
       // Fetch the un-cached version of the chart to update the cache.
@@ -105,22 +108,17 @@ class ProfitLossBloc extends Bloc<ProfitLossEvent, ProfitLossState> {
       request.check();
       final activeCoins = await supportedCoins.removeInactiveCoins(_sdk);
       request.check();
-      if (activeCoins.isNotEmpty) {
-        await _getProfitLossChart(
-              event,
-              activeCoins,
-              useCache: false,
-              request: request,
-            )
-            .then((value) {
-              request.check();
-              if (!emit.isDone) emit(value);
-            })
-            .catchError((Object e, StackTrace s) {
-              request.check();
-              _log.severe('Failed to load uncached profit/loss chart', e, s);
-            });
+      if (activeCoins.isEmpty) {
+        throw StateError('No active assets for history');
       }
+      final fresh = await _getProfitLossChart(
+        event,
+        activeCoins,
+        useCache: false,
+        request: request,
+      );
+      request.check();
+      if (!emit.isDone) emit(fresh);
     } catch (_) {
       if (request.isCancelled || emit.isDone) return;
       _log.warning('Failed to load portfolio profit/loss');
@@ -230,7 +228,7 @@ class ProfitLossBloc extends Bloc<ProfitLossEvent, ProfitLossState> {
     request.check();
     if (!signedIn) {
       _log.warning('Error loading profit/loss chart: User is not signed in');
-      return ChartData.empty();
+      throw StateError('A signed-in user is required for history');
     }
 
     final supportedCoins = await coins.filterSupportedCoins();
@@ -242,8 +240,7 @@ class ProfitLossBloc extends Bloc<ProfitLossEvent, ProfitLossState> {
     final activeCoins = await supportedCoins.removeInactiveCoins(_sdk);
     request.check();
     if (activeCoins.isEmpty) {
-      _log.warning('No active coins to load profit/loss chart for');
-      return ChartData.empty();
+      throw StateError('No active assets for history');
     }
     final chartsList = await Future.wait(
       activeCoins.map((coin) async {
