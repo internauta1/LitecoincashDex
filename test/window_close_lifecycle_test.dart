@@ -44,7 +44,10 @@ void main() {
       },
     );
   });
-  Future<void> requestNativeClose(WidgetTester tester) async {
+  Future<void> requestNativeClose(
+    WidgetTester tester, {
+    bool confirm = true,
+  }) async {
     final response = Completer<void>();
     binding.defaultBinaryMessenger.handlePlatformMessage(
       'flutter_window_close_notification',
@@ -53,7 +56,7 @@ void main() {
     );
     await tester.pump();
     expect(find.text('Do you really want to quit?'), findsOneWidget);
-    await tester.tap(find.text('Yes'));
+    await tester.tap(find.text(confirm ? 'Yes' : 'Cancel'));
     await tester.pump();
     await tester.pump();
     // The native response may stay pending while consumer/SDK gates are held.
@@ -70,6 +73,51 @@ void main() {
     child: MaterialApp(
       home: Scaffold(key: scaffoldKey, body: _WalletProbe(events)),
     ),
+  );
+
+  testWidgets(
+    'Windows X keeps the wallet on Cancel, then waits for SDK on Yes',
+    (tester) async {
+      final shutdown = AppShutdown();
+      final events = <String>[];
+      final gate = Completer<void>();
+      await tester.pumpWidget(
+        host(shutdown, events, () async {
+          events.add('dispose services');
+          await gate.future;
+        }),
+      );
+      await requestNativeClose(tester, confirm: false);
+      expect(shutdown.isClosing, isFalse);
+      expect(events, ['wallet mounted']);
+      expect(platformCalls, isNot(contains('destroyWindow')));
+      await requestNativeClose(tester);
+      expect(events, ['wallet mounted', 'dispose services']);
+      expect(find.text('disposable wallet'), findsOneWidget);
+      expect(find.text('Closing wallet...'), findsNothing);
+      expect(platformCalls, isNot(contains('destroyWindow')));
+      gate.complete();
+      await tester.pump();
+      await tester.pump();
+      expect(platformCalls.where((m) => m == 'destroyWindow'), hasLength(1));
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
+  testWidgets(
+    'Windows returns control to the native closer after a disposal error',
+    (tester) async {
+      await tester.pumpWidget(
+        host(AppShutdown(), [], () async => throw StateError('test')),
+      );
+      await requestNativeClose(tester);
+      await tester.pump();
+      expect(find.text('Retry closing'), findsNothing);
+      expect(platformCalls, contains('destroyWindow'));
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );
 
   testWidgets(
@@ -113,7 +161,7 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
   );
   testWidgets(
     'drain failure keeps SDK alive; retry does not recreate wallet',
@@ -140,10 +188,10 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(events, ['wallet mounted', 'wallet unmounted', 'sdk disposed']);
-      expect(platformCalls.where((call) => call == 'destroyWindow'), hasLength(1));
+
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
   );
 }

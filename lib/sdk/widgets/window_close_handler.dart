@@ -162,10 +162,44 @@ class _WindowCloseHandlerState extends State<WindowCloseHandler>
 
   /// Disposes the SDK if it hasn't been disposed already.
   Future<bool> _disposeSDKIfNeeded() {
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) {
+      return _closeAttempt ??= _closeWindows();
+    }
     if (_hasSdkBeenDisposed) return Future.value(true);
     return _closeAttempt ??= _closeInOrder().whenComplete(
       () => _closeAttempt = null,
     );
+  }
+
+  // Windows follows the original desktop handshake: confirm, dispose services,
+  // return true to flutter_window_close. Keep outstanding requests on one future.
+  Future<bool> _closeWindows() async {
+    _shutdown.beginClosing();
+    try {
+      await _disposeServices();
+      _hasSdkBeenDisposed = true;
+    } catch (_) {
+      await log('Windows close: service disposal failed');
+    }
+    return true;
+  }
+
+  Future<void> _disposeServices() async {
+    if (widget.disposeServices case final dispose?) {
+      await dispose();
+      return;
+    }
+    final getIt = GetIt.I;
+    if (getIt.isRegistered<Mm2Api>()) {
+      await getIt<Mm2Api>().dispose();
+      await getIt.unregister<Mm2Api>();
+    }
+    if (getIt.isRegistered<SparklineRepository>()) {
+      await getIt<SparklineRepository>().dispose();
+      await getIt.unregister<SparklineRepository>();
+    }
+    _closeStage = 'wallet engine';
+    await mm2.dispose();
   }
 
   Future<bool> _closeInOrder() async {
@@ -190,21 +224,7 @@ class _WindowCloseHandlerState extends State<WindowCloseHandler>
       _closeStage = 'background tasks';
       await _shutdown.stopConsumers();
       _closeStage = 'services';
-      if (widget.disposeServices case final dispose?) {
-        await dispose();
-      } else {
-        final getIt = GetIt.I;
-        if (getIt.isRegistered<Mm2Api>()) {
-          await getIt<Mm2Api>().dispose();
-          getIt.unregister<Mm2Api>();
-        }
-        if (getIt.isRegistered<SparklineRepository>()) {
-          await getIt<SparklineRepository>().dispose();
-          getIt.unregister<SparklineRepository>();
-        }
-        _closeStage = 'wallet engine';
-        await mm2.dispose();
-      }
+      await _disposeServices();
       _hasSdkBeenDisposed = true;
       return true;
     } catch (_) {
@@ -233,6 +253,9 @@ class _WindowCloseHandlerState extends State<WindowCloseHandler>
 
   @override
   Widget build(BuildContext context) {
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) {
+      return widget.child;
+    }
     final body = Stack(
       fit: StackFit.expand,
       alignment: Alignment.topLeft,
@@ -257,12 +280,7 @@ class _WindowCloseHandlerState extends State<WindowCloseHandler>
                         TextButton(
                           onPressed: () async {
                             if (await _disposeSDKIfNeeded()) {
-                              if (PlatformTuner.isNativeDesktop &&
-                                  defaultTargetPlatform == TargetPlatform.windows) {
-                                await FlutterWindowClose.destroyWindow();
-                              } else {
-                                await SystemNavigator.pop();
-                              }
+                              await SystemNavigator.pop();
                             }
                           },
                           child: const Text('Retry closing'),
