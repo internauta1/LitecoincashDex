@@ -55,6 +55,7 @@ class _WindowCloseHandlerState extends State<WindowCloseHandler>
   bool _closing = false;
   bool _detached = false;
   bool _closeFailed = false;
+  String _closeStage = 'interface';
   Future<bool>? _closeAttempt;
   AppShutdown get _shutdown => widget.shutdown ?? appShutdown;
 
@@ -168,6 +169,7 @@ class _WindowCloseHandlerState extends State<WindowCloseHandler>
   }
 
   Future<bool> _closeInOrder() async {
+    _closeStage = 'interface';
     _shutdown.beginClosing();
     if (mounted) {
       setState(() {
@@ -185,7 +187,9 @@ class _WindowCloseHandlerState extends State<WindowCloseHandler>
           const Duration(seconds: 5),
         );
       }
+      _closeStage = 'background tasks';
       await _shutdown.stopConsumers();
+      _closeStage = 'services';
       if (widget.disposeServices case final dispose?) {
         await dispose();
       } else {
@@ -198,6 +202,7 @@ class _WindowCloseHandlerState extends State<WindowCloseHandler>
           await getIt<SparklineRepository>().dispose();
           getIt.unregister<SparklineRepository>();
         }
+        _closeStage = 'wallet engine';
         await mm2.dispose();
       }
       _hasSdkBeenDisposed = true;
@@ -205,8 +210,7 @@ class _WindowCloseHandlerState extends State<WindowCloseHandler>
     } catch (_) {
       // Leave the SDK alive if consumers have not stopped. No forced exit.
       log(
-        'Window close handler: orderly shutdown did not finish',
-        isError: true,
+        'Window close incomplete: $_closeStage',
       );
       if (mounted) setState(() => _closeFailed = true);
       return false;
@@ -246,14 +250,19 @@ class _WindowCloseHandlerState extends State<WindowCloseHandler>
                     children: [
                       Text(
                         _closeFailed
-                            ? 'Shutdown is still waiting for background work.'
+                            ? 'Shutdown incomplete ($_closeStage).'
                             : 'Closing wallet...',
                       ),
                       if (_closeFailed)
                         TextButton(
                           onPressed: () async {
                             if (await _disposeSDKIfNeeded()) {
-                              await SystemNavigator.pop();
+                              if (PlatformTuner.isNativeDesktop &&
+                                  defaultTargetPlatform == TargetPlatform.windows) {
+                                await FlutterWindowClose.destroyWindow();
+                              } else {
+                                await SystemNavigator.pop();
+                              }
                             }
                           },
                           child: const Text('Retry closing'),

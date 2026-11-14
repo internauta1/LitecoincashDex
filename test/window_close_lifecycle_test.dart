@@ -140,6 +140,7 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(events, ['wallet mounted', 'wallet unmounted', 'sdk disposed']);
+      expect(platformCalls.where((call) => call == 'destroyWindow'), hasLength(1));
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },

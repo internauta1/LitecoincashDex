@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:get_it/get_it.dart';
@@ -35,6 +36,7 @@ class _AnalyticsLifecycleHandlerState extends State<AnalyticsLifecycleHandler>
     with WidgetsBindingObserver {
   /// Tracks if the initial app opened event has been logged
   bool _hasLoggedInitialOpen = false;
+  Timer? _resumeCheck;
 
   /// Reference to the analytics repository
   late final AnalyticsRepo _analyticsRepo;
@@ -54,6 +56,7 @@ class _AnalyticsLifecycleHandlerState extends State<AnalyticsLifecycleHandler>
 
     // Schedule the initial app opened event to be logged after the first frame
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       _logAppOpenedEvent();
       _checkAuthStatus();
     });
@@ -61,6 +64,7 @@ class _AnalyticsLifecycleHandlerState extends State<AnalyticsLifecycleHandler>
 
   @override
   void dispose() {
+    _resumeCheck?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -77,7 +81,8 @@ class _AnalyticsLifecycleHandlerState extends State<AnalyticsLifecycleHandler>
       _logAppOpenedEvent();
       // Add 150ms backoff before health check to avoid race where native status
       // reports "running" but HTTP listener hasn't bound yet after iOS backgrounding
-      Future.delayed(const Duration(milliseconds: 150), () {
+      _resumeCheck?.cancel();
+      _resumeCheck = Timer(const Duration(milliseconds: 150), () {
         log('AnalyticsLifecycleHandler: Backoff complete, checking auth status');
         _checkAuthStatus();
       });
@@ -114,7 +119,9 @@ class _AnalyticsLifecycleHandlerState extends State<AnalyticsLifecycleHandler>
 
   void _checkAuthStatus() {
     try {
-      context.read<AuthBloc>().add(const AuthLifecycleCheckRequested());
+      if (!mounted) return;
+      final auth = context.read<AuthBloc>();
+      if (!auth.isClosed) auth.add(const AuthLifecycleCheckRequested());
     } catch (e) {
       log('AnalyticsLifecycleHandler: Failed to check auth status - $e');
     }

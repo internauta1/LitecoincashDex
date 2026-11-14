@@ -317,8 +317,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       child: ScreenshotSensitivity(
         controller: _sensitivityController,
         child: AppFeedbackWrapper(
-          child: AnalyticsLifecycleHandler(
-            child: WindowCloseHandler(child: child),
+          child: WindowCloseHandler(
+            child: AnalyticsLifecycleHandler(child: child),
           ),
         ),
       ),
