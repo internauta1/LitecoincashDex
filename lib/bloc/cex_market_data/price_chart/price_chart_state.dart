@@ -11,7 +11,7 @@ final class PriceChartState extends Equatable {
 
   final Map<AssetId, CoinPriceInfo> availableCoins;
 
-  //!
+  final List<String> symbols;
   final Duration selectedPeriod;
 
   bool get hasData => data.any((series) => series.data.isNotEmpty);
@@ -19,12 +19,14 @@ final class PriceChartState extends Equatable {
   const PriceChartState({
     this.status = PriceChartStatus.initial,
     this.data = const [],
+    this.symbols = const [],
     this.availableCoins = const {},
     this.error,
     this.selectedPeriod = const Duration(days: 1),
   });
 
   PriceChartState copyWith({
+    List<String>? symbols,
     PriceChartStatus? status,
     List<PriceChartDataSeries>? data,
     String? error,
@@ -32,9 +34,10 @@ final class PriceChartState extends Equatable {
     Map<AssetId, CoinPriceInfo>? availableCoins,
   }) {
     return PriceChartState(
+      symbols: symbols ?? this.symbols,
       status: status ?? this.status,
       data: data ?? this.data,
-      error: error ?? this.error,
+      error: error,
       selectedPeriod: selectedPeriod ?? this.selectedPeriod,
       availableCoins: availableCoins ?? this.availableCoins,
     );
@@ -42,10 +45,11 @@ final class PriceChartState extends Equatable {
 
   @override
   List<Object?> get props => [
-        status,
-        data,
-        error,
-        selectedPeriod,
-        availableCoins,
-      ];
+    symbols,
+    status,
+    data,
+    error,
+    selectedPeriod,
+    availableCoins,
+  ];
 }

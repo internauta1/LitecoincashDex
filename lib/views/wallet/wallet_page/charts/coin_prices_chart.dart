@@ -54,10 +54,10 @@ class PriceChartPage extends StatelessWidget {
               children: [
                 MarketChartHeaderControls(
                   title: Text(LocaleKeys.statistics.tr()),
-                  leadingIcon: state.data.firstOrNull?.info.ticker == null
+                  leadingIcon: state.symbols.firstOrNull == null
                       ? const Icon(Icons.attach_money, size: 22)
                       : AssetIcon.ofTicker(
-                          state.data.firstOrNull?.info.ticker ?? '',
+                          state.symbols.firstOrNull ?? '',
                           size: 22,
                         ),
                   leadingText: Text(
@@ -69,7 +69,7 @@ class PriceChartPage extends StatelessWidget {
                         : '--',
                   ),
                   availableCoins: state.availableCoins.keys.toList(),
-                  selectedCoinId: state.data.firstOrNull?.info.ticker,
+                  selectedCoinId: state.symbols.firstOrNull,
                   onCoinSelected: (coinId) {
                     context.read<PriceChartBloc>().add(
                       PriceChartCoinsSelected(coinId == null ? [] : [coinId]),
@@ -84,7 +84,7 @@ class PriceChartPage extends StatelessWidget {
                     );
                   },
                   customCoinItemBuilder: (coinId) {
-                    final coin = state.availableCoins[coinId.symbol.common];
+                    final coin = state.availableCoins[coinId];
 
                     return CoinSelectItemWidget.dropdownMenuItem(
                       coinId,
@@ -97,7 +97,11 @@ class PriceChartPage extends StatelessWidget {
                   child: BlocBuilder<PriceChartBloc, PriceChartState>(
                     builder: (context, state) {
                       if (state.status == PriceChartStatus.failure) {
-                        return Center(child: Text('Error: ${state.error}'));
+                        return Center(
+                          child: Text(
+                            state.error ?? 'Price history is unavailable.',
+                          ),
+                        );
                       } else if (state.status == PriceChartStatus.loading &&
                           !state.hasData) {
                         return const Center(child: CircularProgressIndicator());

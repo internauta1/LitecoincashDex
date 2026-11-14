@@ -1,3 +1,5 @@
+import 'package:komodo_cex_market_data/komodo_cex_market_data.dart'
+    show SparklineRepository;
 import 'package:web_dex/bloc/app_shutdown.dart';
 import 'dart:async';
 
@@ -213,13 +215,16 @@ class AppBlocRoot extends StatelessWidget {
             )..add(CoinsStarted()),
           ),
           BlocProvider<PriceChartBloc>(
-            create: (context) => PriceChartBloc(komodoDefiSdk)
-              ..add(
-                const PriceChartStarted(
-                  symbols: ['BTC'],
-                  period: Duration(days: 30),
+            create: (context) =>
+                PriceChartBloc(
+                  komodoDefiSdk,
+                  context.read<SparklineRepository>(),
+                )..add(
+                  const PriceChartStarted(
+                    symbols: ['BTC'],
+                    period: Duration(days: 30),
+                  ),
                 ),
-              ),
           ),
           BlocProvider<AssetOverviewBloc>(
             create: (context) => AssetOverviewBloc(
