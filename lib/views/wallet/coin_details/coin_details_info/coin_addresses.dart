@@ -1,3 +1,4 @@
+import 'package:web_dex/views/wallet/common/swap_address_tag.dart';
 import 'package:app_theme/app_theme.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
@@ -1239,7 +1240,7 @@ class _MobileAddressContent extends StatelessWidget {
                 child: FaucetButton(coinAbbr: coin.abbr, address: address),
               ),
             if (variant == AddressDisplayVariant.standard)
-              SwapAddressTag(address: address),
+              SwapAddressTag(address: address, ticker: coin.abbr),
           ],
         ),
         const SizedBox(height: 8),
@@ -1362,7 +1363,7 @@ class _DesktopAddressContent extends StatelessWidget {
                     child: FaucetButton(coinAbbr: coin.abbr, address: address),
                   ),
                 if (variant == AddressDisplayVariant.standard)
-                  SwapAddressTag(address: address),
+                  SwapAddressTag(address: address, ticker: coin.abbr),
               ],
             ),
           ),
@@ -1935,36 +1936,6 @@ class _StandardVariantCaveat extends StatelessWidget {
         ],
       ),
     );
-  }
-}
-
-class SwapAddressTag extends StatelessWidget {
-  const SwapAddressTag({super.key, required this.address});
-
-  final PubkeyInfo address;
-
-  @override
-  Widget build(BuildContext context) {
-    // TODO: Refactor to use "DexPill" component from the SDK UI library (not yet created)
-    return address.isActiveForSwap
-        ? Padding(
-            padding: EdgeInsets.only(left: isMobile ? 4 : 8),
-            child: Container(
-              padding: EdgeInsets.symmetric(
-                vertical: isMobile ? 6 : 8,
-                horizontal: isMobile ? 8 : 12.0,
-              ),
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.tertiary,
-                borderRadius: BorderRadius.circular(16.0),
-              ),
-              child: Text(
-                LocaleKeys.swapAddress.tr(),
-                style: TextStyle(fontSize: isMobile ? 9 : 12),
-              ),
-            ),
-          )
-        : const SizedBox.shrink();
   }
 }
 

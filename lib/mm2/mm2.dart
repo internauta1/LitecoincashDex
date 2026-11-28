@@ -1,3 +1,5 @@
+import 'package:web_dex/services/dex_network/sdk_factory_stub.dart'
+    if (dart.library.io) 'package:web_dex/services/dex_network/sdk_factory_native.dart';
 import 'sdk_bootstrap.dart';
 import 'package:komodo_defi_sdk/komodo_defi_sdk.dart';
 import 'package:komodo_defi_types/komodo_defi_type_utils.dart';
@@ -23,9 +25,14 @@ TronGaslessProviderConfig buildGleecTronGaslessProviderConfig({
   );
 }
 
-final class MM2 {
+abstract interface class Mm2RpcClient {
+  Future<JsonMap> call(dynamic request);
+  Future<bool> isSignedIn();
+}
+
+final class MM2 implements Mm2RpcClient {
   MM2() {
-    _kdfSdk = KomodoDefiSdk(
+    _kdfSdk = createTradingSdk(
       config: KomodoDefiSdkConfig(
         initialActivationPolicy: ActivationPolicySnapshot(
           status: ActivationPolicyStatus.loading,

@@ -1,3 +1,4 @@
+import 'package:web_dex/views/wallet/common/swap_address_tag.dart';
 // lib/src/defi/asset/coin_list_item.dart
 
 import 'package:app_theme/src/dark/theme_custom_dark.dart';
@@ -93,7 +94,6 @@ class _ExpandableCoinListItemState extends State<ExpandableCoinListItem> {
                 (pubkey) => _AddressRow(
                   pubkey: pubkey,
                   coin: widget.coin,
-                  isSwapAddress: pubkey == sortedAddresses.first,
                   onTap: widget.onTap,
                   hideBalances: hideBalances,
                 ),
@@ -431,14 +431,12 @@ class _UsdBalanceTextState extends State<_UsdBalanceText> {
 class _AddressRow extends StatelessWidget {
   final PubkeyInfo pubkey;
   final Coin coin;
-  final bool isSwapAddress;
   final bool hideBalances;
   final VoidCallback? onTap;
 
   const _AddressRow({
     required this.pubkey,
     required this.coin,
-    required this.isSwapAddress,
     required this.hideBalances,
     required this.onTap,
   });
@@ -473,27 +471,7 @@ class _AddressRow extends StatelessWidget {
                 isTestCoin: coin.isTestCoin,
               ),
             ),
-            if (isSwapAddress) ...[
-              const SizedBox(width: 8),
-              // TODO: Refactor to use "DexPill" component from the SDK UI library (not yet created)
-              Padding(
-                padding: EdgeInsets.only(left: isMobile ? 4 : 8),
-                child: Container(
-                  padding: EdgeInsets.symmetric(
-                    vertical: isMobile ? 6 : 8,
-                    horizontal: isMobile ? 8 : 12.0,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.tertiary,
-                    borderRadius: BorderRadius.circular(16.0),
-                  ),
-                  child: Text(
-                    LocaleKeys.swapAddress.tr(),
-                    style: TextStyle(fontSize: isMobile ? 9 : 12),
-                  ),
-                ),
-              ),
-            ],
+            SwapAddressTag(address: pubkey, ticker: coin.abbr),
           ],
         ),
         trailing: Column(

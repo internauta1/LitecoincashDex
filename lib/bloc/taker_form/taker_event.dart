@@ -106,7 +106,10 @@ class TakerFormSubmitClick extends TakerEvent {}
 
 class TakerBackButtonClick extends TakerEvent {}
 
-class TakerStartSwap extends TakerEvent {}
+class TakerStartSwap extends TakerEvent {
+  TakerStartSwap(this.reviewedGeneration);
+  final int reviewedGeneration;
+}
 
 class TakerReInit extends TakerEvent {}
 

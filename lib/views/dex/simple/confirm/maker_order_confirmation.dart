@@ -1,3 +1,4 @@
+import 'package:web_dex/services/dex_network/network_session.dart';
 import 'package:app_theme/app_theme.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
@@ -42,6 +43,7 @@ class MakerOrderConfirmation extends StatefulWidget {
 }
 
 class _MakerOrderConfirmationState extends State<MakerOrderConfirmation> {
+  final _reviewedGeneration = DexNetworkSession.instance.generation;
   String? _errorMessage;
   bool _inProgress = false;
 
@@ -330,7 +332,7 @@ class _MakerOrderConfirmationState extends State<MakerOrderConfirmation> {
       ),
     );
 
-    final TextError? error = await makerFormBloc.makeOrder();
+    final TextError? error = await makerFormBloc.makeOrder(_reviewedGeneration);
 
     final tradingEntitiesBloc =
         // ignore: use_build_context_synchronously

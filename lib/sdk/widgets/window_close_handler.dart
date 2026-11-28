@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:web_dex/services/gleec_market_unavailable.dart'
+    if (dart.library.io) 'package:web_dex/services/gleec_market.dart';
 import 'package:web_dex/bloc/app_shutdown.dart';
 import 'dart:io'
     if (dart.library.js_interop) 'window_close_handler_exit_stub.dart';
@@ -175,6 +177,13 @@ class _WindowCloseHandlerState extends State<WindowCloseHandler>
   // return true to flutter_window_close. Keep outstanding requests on one future.
   Future<bool> _closeWindows() async {
     _shutdown.beginClosing();
+    try {
+      await GleecMarket.instance.stop();
+    } catch (_) {
+      _closeAttempt = null;
+      await log('Windows close: 6133 engine exit unconfirmed');
+      return false;
+    }
     try {
       await _disposeServices();
       _hasSdkBeenDisposed = true;

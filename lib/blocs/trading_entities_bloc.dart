@@ -1,3 +1,4 @@
+import 'package:web_dex/services/dex_network/network_session.dart';
 import 'dart:async';
 
 import 'package:collection/collection.dart';
@@ -50,6 +51,7 @@ class TradingEntitiesBloc implements BlocBase {
       onError: (_) => _onAuthObservation(null, unavailable: true),
       onDone: () => _onAuthObservation(null, unavailable: true),
     );
+    DexNetworkSession.instance.addListener(_onMarketChanged);
     unawaited(_initializeWalletScope());
   }
 
@@ -61,6 +63,17 @@ class TradingEntitiesBloc implements BlocBase {
   List<Swap> _swaps = [];
   Timer? timer;
   bool _closed = false;
+  int _marketGeneration = DexNetworkSession.instance.generation;
+  void _onMarketChanged() {
+    final session = DexNetworkSession.instance;
+    if (!session.parallel || _closed || _marketGeneration == session.generation)
+      return;
+    _marketGeneration = session.generation;
+    _authObservationEpoch++;
+    _synchronizeWallet(_walletId, forceSessionChange: true);
+    unawaited(fetch());
+  }
+
   DateTime? _lastFetchAt;
   bool _hasLoadedInitialSwaps = false;
 
@@ -258,6 +271,7 @@ class TradingEntitiesBloc implements BlocBase {
 
   @override
   void dispose() {
+    DexNetworkSession.instance.removeListener(_onMarketChanged);
     _closed = true;
     _authObservationUnavailable = true;
     _authModeListener?.cancel();
@@ -337,18 +351,24 @@ class TradingEntitiesBloc implements BlocBase {
   }
 
   Future<String?> _cancelOrderForCurrentWallet(String uuid) async {
+    final market = DexNetworkSession.instance;
+    final review = market.generation;
     final walletId = _walletId;
     final generation = _walletGeneration;
     if (walletId == null) return LocaleKeys.somethingWrong.tr();
     try {
       await _requireFreshWallet(walletId, generation);
       if (!canCancelOrder(uuid)) return LocaleKeys.somethingWrong.tr();
-      final Map<String, dynamic> response = await _mm2Api.cancelOrder(
-        CancelOrderRequest(uuid: uuid),
-        beforeMutation: () async {
-          await _requireFreshWallet(walletId, generation);
-          if (!canCancelOrder(uuid)) throw const _TradingWalletChanged();
-        },
+      final Map<String, dynamic> response = await market.submitReviewed(
+        review,
+        () => _mm2Api.cancelOrder(
+          CancelOrderRequest(uuid: uuid),
+          beforeMutation: () async {
+            await _requireFreshWallet(walletId, generation);
+            if (!canCancelOrder(uuid)) throw const _TradingWalletChanged();
+          },
+        ),
+        method: 'cancel_order',
       );
       // Mm2Api reports transport failures as a non-String `error` payload, so
       // normalise anything present to the generic message.

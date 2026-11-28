@@ -1,0 +1,11 @@
+{
+  "network": 6133,
+  "executable": "kdf_lccnext_6133.exe",
+  "size": 83181056,
+  "sha256": "7A1AF90AE7F8A1463FBE84AD4C06EECA8C046424521F9F7BE3DEE9D4F5EDAF35",
+  "upstreamArchiveSize": 29354617,
+  "upstreamArchiveSha256": "4839A22F8722E5AB9B249C2E0D602659E74C45DFCAC7B0345729AAF4738591B2",
+  "upstreamArchiveExecutable": "kdf.exe",
+  "upstreamArchiveUrl": "https://github.com/GLEECBTC/komodo-defi-framework/releases/download/v3.0.0-beta/kdf_d56a7bc-win-x86-64.zip",
+  "upstreamSigningFingerprint": "FD9A772C7300F4C894D1A819FE50480862E6451C"
+}

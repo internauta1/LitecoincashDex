@@ -1,9 +1,11 @@
+import 'package:rational/rational.dart';
+import 'package:web_dex/services/dex_network/market_address.dart';
+import 'package:web_dex/services/dex_network/network_session.dart';
 import 'dart:async';
 import 'dart:convert';
 
 import 'package:komodo_defi_sdk/komodo_defi_sdk.dart';
 import 'package:komodo_defi_types/komodo_defi_type_utils.dart';
-import 'package:rational/rational.dart';
 import 'package:web_dex/bloc/coins_bloc/coins_repo.dart';
 import 'package:web_dex/mm2/mm2.dart';
 import 'package:web_dex/mm2/mm2_api/mm2_api_nft.dart';
@@ -54,13 +56,13 @@ import 'package:web_dex/model/text_error.dart';
 import 'package:web_dex/shared/utils/utils.dart';
 
 class Mm2Api {
-  Mm2Api({required MM2 mm2, required KomodoDefiSdk sdk})
+  Mm2Api({required Mm2RpcClient mm2, required KomodoDefiSdk sdk})
     : _sdk = sdk,
       _mm2 = mm2 {
     nft = Mm2ApiNft(_mm2.call);
   }
 
-  final MM2 _mm2;
+  final Mm2RpcClient _mm2;
 
   // Ideally we will transition cleanly over to the SDK, but for methods
   // which are deeply intertwined with the app and are broken by HD wallet
@@ -95,25 +97,6 @@ class Mm2Api {
     final addresses = cached ?? await sdkAsset.getPubkeys(_sdk);
 
     return addresses.balance.total.toString();
-  }
-
-  Future<MaxTakerVolResponse?> _fallbackToBalanceTaker(String abbr) async {
-    final balance = await getBalance(abbr);
-    if (balance == null) {
-      log(
-        'Failed to retrieve balance for fallback construction of MaxTakerVolResponse for $abbr',
-        path: 'api => _fallbackToBalanceTaker',
-        isError: true,
-      ).ignore();
-      return null;
-    }
-    final rational = Rational.parse(balance);
-    final result = MaxTakerVolumeResponseResult(
-      numer: rational.numerator.toString(),
-      denom: rational.denominator.toString(),
-    );
-
-    return MaxTakerVolResponse(coin: abbr, result: result);
   }
 
   Future<Map<String, dynamic>?> getActiveSwaps(
@@ -256,7 +239,7 @@ class Mm2Api {
         },
         maxAttempts: 4,
         backoffStrategy: const LinearBackoff(
-          initialDelay: Duration(milliseconds:  500),
+          initialDelay: Duration(milliseconds: 500),
           increment: Duration(milliseconds: 250),
           maxDelay: Duration(seconds: 3),
         ),
@@ -450,15 +433,54 @@ class Mm2Api {
     }
   }
 
+  // In a parallel trial, a maximum from the engine cannot exceed the
+  // spendable balance on this network's assigned external HD address.
+  Future<bool> _withinMarketBalance(
+    String ticker,
+    String numer,
+    String denom,
+    DexNetwork network,
+    int generation,
+  ) async {
+    final session = DexNetworkSession.instance;
+    if (!session.parallel || !supportsMarketAddresses(ticker)) return true;
+    final asset = _sdk.assets.assetsFromTicker(ticker).single;
+    final keys = (await _sdk.pubkeys.getPubkeys(asset)).keys;
+    if (keys.isEmpty ||
+        session.generation != generation ||
+        session.network != network ||
+        session.switching)
+      return false;
+    return withinAssignedMarketBalance(
+      keys,
+      ticker,
+      network,
+      Rational(BigInt.parse(numer), BigInt.parse(denom)),
+    );
+  }
+
   Future<MaxTakerVolResponse?> getMaxTakerVolume(
     MaxTakerVolRequest request,
   ) async {
+    final session = DexNetworkSession.instance;
+    final network = session.network;
+    final generation = session.generation;
     try {
       final JsonMap json = await _mm2.call(request);
       if (json['error'] != null) {
-        return await _fallbackToBalanceTaker(request.coin);
+        return null;
       }
-      return MaxTakerVolResponse.fromJson(json);
+      final response = MaxTakerVolResponse.fromJson(json);
+      final value = response.result;
+      return await _withinMarketBalance(
+            request.coin,
+            value.numer,
+            value.denom,
+            network,
+            generation,
+          )
+          ? response
+          : null;
     } catch (e, s) {
       log(
         'Error getting max taker volume ${request.coin}: $e',
@@ -466,19 +488,32 @@ class Mm2Api {
         trace: s,
         isError: true,
       ).ignore();
-      return _fallbackToBalanceTaker(request.coin);
+      return null;
     }
   }
 
   Future<MaxMakerVolResponse?> getMaxMakerVolume(
     MaxMakerVolRequest request,
   ) async {
+    final session = DexNetworkSession.instance;
+    final network = session.network;
+    final generation = session.generation;
     try {
       final JsonMap json = await _mm2.call(request);
       if (json['error'] != null) {
-        return await _fallbackToBalanceMaker(request.coin);
+        return null;
       }
-      return MaxMakerVolResponse.fromJson(json);
+      final response = MaxMakerVolResponse.fromJson(json);
+      final value = response.volume;
+      return await _withinMarketBalance(
+            request.coin,
+            value.numer,
+            value.denom,
+            network,
+            generation,
+          )
+          ? response
+          : null;
     } catch (e, s) {
       log(
         'Error getting max maker volume ${request.coin}: $e',
@@ -488,26 +523,6 @@ class Mm2Api {
       ).ignore();
       return null;
     }
-  }
-
-  Future<MaxMakerVolResponse?> _fallbackToBalanceMaker(String coinAbbr) async {
-    final balance = await getBalance(coinAbbr);
-    if (balance == null) {
-      log(
-        'Failed to retrieve balance for fallback construction of MaxMakerVolResponse for $coinAbbr',
-        path: 'api => _fallbackToBalanceMaker',
-        isError: true,
-      ).ignore();
-      return null;
-    }
-    final rational = Rational.parse(balance);
-    final result = MaxMakerVolResponseValue(
-      decimal: rational.toString(),
-      numer: rational.numerator.toString(),
-      denom: rational.denominator.toString(),
-    );
-
-    return MaxMakerVolResponse(coin: coinAbbr, volume: result, balance: result);
   }
 
   Future<MinTradingVolResponse?> getMinTradingVol(

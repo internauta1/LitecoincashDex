@@ -1,3 +1,4 @@
+import 'package:web_dex/services/dex_network/network_session.dart';
 import 'package:app_theme/app_theme.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
@@ -38,6 +39,7 @@ class TakerOrderConfirmation extends StatefulWidget {
 }
 
 class _TakerOrderConfirmationState extends State<TakerOrderConfirmation> {
+  final _reviewedGeneration = DexNetworkSession.instance.generation;
   @override
   Widget build(BuildContext context) {
     final coinsBloc = RepositoryProvider.of<CoinsRepo>(context);
@@ -346,7 +348,7 @@ class _TakerOrderConfirmationState extends State<TakerOrderConfirmation> {
         hdType: walletType,
       ),
     );
-    context.read<TakerBloc>().add(TakerStartSwap());
+    context.read<TakerBloc>().add(TakerStartSwap(_reviewedGeneration));
   }
 
   Future<void> _onSwapStarted(BuildContext context, TakerState state) async {

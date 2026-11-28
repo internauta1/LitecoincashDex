@@ -1,3 +1,4 @@
+import 'package:web_dex/services/dex_network/network_session.dart';
 import 'dart:async';
 
 import 'package:komodo_defi_rpc_methods/komodo_defi_rpc_methods.dart'
@@ -47,6 +48,15 @@ class OrderbookBloc implements BlocBase {
     final pairs = _subscriptions.keys.toList();
     for (final pair in pairs) {
       await _removeSubscription(pair);
+    }
+  }
+
+  Future<void> resetNetwork() async {
+    final previous = _subscriptions.values.toList();
+    _subscriptions.clear();
+    for (final subscription in previous) {
+      await subscription.streamSubscription?.cancel();
+      await subscription.controller.close();
     }
   }
 
@@ -123,6 +133,8 @@ class OrderbookBloc implements BlocBase {
   }
 
   void _ensureStreamSubscription(String pair) {
+    final session = DexNetworkSession.instance;
+    if (session.parallel && session.network == DexNetwork.gleec) return;
     if (_disposed) return;
     final subscription = _subscriptions[pair];
     if (subscription == null) return;
@@ -142,7 +154,10 @@ class OrderbookBloc implements BlocBase {
         );
 
         streamSubscription
-          ..onData((event) => _onOrderbookEvent(pair, event))
+          ..onData((event) {
+            if (identical(_subscriptions[pair], subscription))
+              _onOrderbookEvent(pair, event);
+          })
           ..onError((Object error, StackTrace trace) {
             log(
               'Orderbook stream error for pair $pair',
@@ -153,11 +168,11 @@ class OrderbookBloc implements BlocBase {
           });
 
         final activeSubscription = _subscriptions[pair];
-        if (_disposed || activeSubscription == null) {
+        if (_disposed || !identical(activeSubscription, subscription)) {
           await streamSubscription.cancel();
           return;
         }
-        activeSubscription.streamSubscription = streamSubscription;
+        subscription.streamSubscription = streamSubscription;
       } catch (e, s) {
         log(
           'Failed to subscribe orderbook stream for pair $pair',
@@ -167,8 +182,8 @@ class OrderbookBloc implements BlocBase {
         ).ignore();
       } finally {
         final activeSubscription = _subscriptions[pair];
-        if (activeSubscription != null) {
-          activeSubscription.streamInitializing = false;
+        if (identical(activeSubscription, subscription)) {
+          activeSubscription!.streamInitializing = false;
         }
       }
     }();

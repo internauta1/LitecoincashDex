@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
+import 'package:web_dex/views/dex/trading_network_selector.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:web_dex/bloc/trading_kind/trading_kind_bloc.dart';
 import 'package:web_dex/common/screen.dart';
@@ -33,8 +35,9 @@ class _DexListWrapperState extends State<DexListWrapper> {
   bool _isFilterShown = false;
   DexListType? previouseType;
 
-  final TradingKindBloc tradingKindBloc =
-      TradingKindBloc(TradingKindState.initial());
+  final TradingKindBloc tradingKindBloc = TradingKindBloc(
+    TradingKindState.initial(),
+  );
 
   @override
   void initState() {
@@ -55,8 +58,9 @@ class _DexListWrapperState extends State<DexListWrapper> {
       if (type.isNotEmpty ||
           (routingState.dexState.fromCurrency.isNotEmpty ||
               routingState.dexState.toCurrency.isNotEmpty)) {
-        tradingKindBloc
-            .setKind(type == 'taker' ? TradingKind.taker : TradingKind.maker);
+        tradingKindBloc.setKind(
+          type == 'taker' ? TradingKind.taker : TradingKind.maker,
+        );
       }
     }
   }
@@ -133,9 +137,7 @@ class _DexListWidget extends StatelessWidget {
   Widget build(BuildContext context) {
     switch (type) {
       case DexListType.orders:
-        return OrdersList(
-          entitiesFilterData: filter,
-        );
+        return OrdersList(entitiesFilterData: filter);
       case DexListType.inProgress:
         return InProgressList(
           entitiesFilterData: filter,
@@ -147,7 +149,10 @@ class _DexListWidget extends StatelessWidget {
           onItemClick: onSwapItemClick,
         );
       case DexListType.swap:
-        return isTaker ? const TakerForm() : const MakerFormLayout();
+        final form = isTaker ? const TakerForm() : const MakerFormLayout();
+        return !kIsWeb && defaultTargetPlatform == TargetPlatform.windows
+            ? TradingNetworkSelector(form: form)
+            : form;
     }
   }
 }
@@ -178,9 +183,7 @@ class _MobileWidget extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           const SizedBox(height: 16),
-          Flexible(
-            child: child,
-          ),
+          Flexible(child: child),
         ],
       );
     } else {

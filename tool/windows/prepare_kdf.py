@@ -57,9 +57,12 @@ def extract_upstream(archive, output, lock):
     verify(output, lock)
 
 
-def provision(root, source=None, url=None, upstream_archive=None):
-    lock = json.loads((root / 'artifacts/kdf/windows.lock.json').read_text(encoding='utf-8'))
-    target = root / 'artifacts/kdf/windows/mm2_lccnext_8762.exe'
+def provision(root, source=None, url=None, upstream_archive=None, network=8762):
+    if network not in (6133, 8762):
+        raise ValueError("Unsupported DEX network")
+    filename = "windows.lock.json" if network == 8762 else "windows-6133.lock.json"
+    lock = json.loads((root / 'artifacts/kdf' / filename).read_text(encoding='utf-8'))
+    target = root / 'artifacts/kdf/windows' / ('mm2_lccnext_8762.exe' if network == 8762 else 'kdf_lccnext_6133.exe')
     if target.exists():
         verify(target, lock)
         return target
@@ -107,9 +110,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--file', type=Path)
     parser.add_argument('--url')
+    parser.add_argument('--network', type=int, choices=[8762, 6133], default=8762)
     parser.add_argument('--upstream-archive', type=Path)
     args = parser.parse_args()
-    path = provision(ROOT, args.file, args.url, args.upstream_archive)
+    path = provision(ROOT, args.file, args.url, args.upstream_archive, args.network)
     print('Verified KDF cache: '+str(path))
 
 

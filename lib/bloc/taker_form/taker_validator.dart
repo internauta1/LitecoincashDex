@@ -164,12 +164,11 @@ class TakerValidator {
     final asset = _sdk.getSdkAsset(selectedOrder.coin);
     final cached = _sdk.pubkeys.lastKnown(asset.id);
     final ownPubkeys = cached ?? await _sdk.pubkeys.getPubkeys(asset);
-    final ownAddresses = ownPubkeys.keys
-        .where((pubkeyInfo) => pubkeyInfo.isActiveForSwap)
-        .map((e) => e.address)
-        .toSet();
-
-    if (ownAddresses.contains(selectedOrderAddress.addressData)) {
+    // An offer from any address belonging to this wallet is a self-trade,
+    // even when the other market uses a different external HD index.
+    if (ownPubkeys.keys.any(
+      (key) => key.address == selectedOrderAddress.addressData,
+    )) {
       add(TakerAddError(_tradingWithSelfError()));
       return true;
     }

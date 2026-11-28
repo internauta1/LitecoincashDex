@@ -1,3 +1,4 @@
+import 'package:web_dex/services/dex_network/network_session.dart';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:rational/rational.dart';
@@ -314,6 +315,7 @@ class _RpcRequestCache {
     required Duration ttl,
     required Future<T> Function() request,
   }) async {
+    key = '${DexNetworkSession.instance.generation}:$key';
     final now = DateTime.now();
     final cached = _resolved[key];
     if (cached != null && now.difference(cached.cachedAt) < ttl) {

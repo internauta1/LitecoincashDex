@@ -1,3 +1,4 @@
+import 'package:web_dex/services/dex_network/network_session.dart';
 import 'dart:async';
 
 import 'package:bloc_concurrency/bloc_concurrency.dart';
@@ -233,7 +234,10 @@ class TakerBloc extends Bloc<TakerEvent, TakerState> {
     final selectedOrder = state.selectedOrder;
     final sellAmount = state.sellAmount;
 
-    if (sellCoin == null || selectedOrder == null || sellAmount == null) {
+    if (!DexNetworkSession.instance.canSubmit(event.reviewedGeneration) ||
+        sellCoin == null ||
+        selectedOrder == null ||
+        sellAmount == null) {
       _log.warning(
         'Attempted to start swap with incomplete state. sellCoin: '
         '$sellCoin, selectedOrder: $selectedOrder, sellAmount: $sellAmount',
@@ -262,15 +266,20 @@ class TakerBloc extends Bloc<TakerEvent, TakerState> {
     emit(state.copyWith(inProgress: () => true));
 
     final int callStart = DateTime.now().millisecondsSinceEpoch;
-    final SellResponse response = await _dexRepo.sell(
-      SellRequest(
-        base: sellCoin.abbr,
-        rel: selectedOrder.coin,
-        volume: sellAmount,
-        price: selectedOrder.price,
-        orderType: SellBuyOrderType.fillOrKill,
-      ),
-    );
+    final SellResponse response = await DexNetworkSession.instance
+        .submitReviewed(
+          event.reviewedGeneration,
+          () => _dexRepo.sell(
+            SellRequest(
+              base: sellCoin.abbr,
+              rel: selectedOrder.coin,
+              volume: sellAmount,
+              price: selectedOrder.price,
+              orderType: SellBuyOrderType.fillOrKill,
+            ),
+          ),
+          method: 'sell',
+        );
     final int durationMs = DateTime.now().millisecondsSinceEpoch - callStart;
 
     if (response.error != null) {

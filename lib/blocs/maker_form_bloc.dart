@@ -1,3 +1,4 @@
+import 'package:web_dex/services/dex_network/network_session.dart';
 import 'package:web_dex/bloc/app_shutdown.dart';
 import 'dart:async';
 
@@ -574,20 +575,27 @@ class MakerFormBloc implements BlocBase {
     }
   }
 
-  Future<TextError?> makeOrder() async {
+  Future<TextError?> makeOrder(int reviewedGeneration) async {
+    if (!DexNetworkSession.instance.canSubmit(reviewedGeneration))
+      return TextError(error: LocaleKeys.dexUnableToStartSwap.tr());
     if ((sellCoin?.walletOnly ?? true) || (buyCoin?.walletOnly ?? true)) {
       return TextError(error: LocaleKeys.dexUnableToStartSwap.tr());
     }
 
-    final Map<String, dynamic>? response = await api.setprice(
-      SetPriceRequest(
-        base: sellCoin!.abbr,
-        rel: buyCoin!.abbr,
-        volume: sellAmount!,
-        price: price!,
-        max: isMaxActive,
-      ),
-    );
+    final Map<String, dynamic>? response = await DexNetworkSession.instance
+        .submitReviewed(
+          reviewedGeneration,
+          () => api.setprice(
+            SetPriceRequest(
+              base: sellCoin!.abbr,
+              rel: buyCoin!.abbr,
+              volume: sellAmount!,
+              price: price!,
+              max: isMaxActive,
+            ),
+          ),
+          method: 'setprice',
+        );
 
     if (response == null) {
       return TextError(error: LocaleKeys.somethingWrong.tr());

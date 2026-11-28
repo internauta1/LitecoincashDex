@@ -143,10 +143,11 @@ class KomodoDefiSdk with SecureRpcPasswordMixin {
   factory KomodoDefiSdk.fromFramework(
     KomodoDefiFramework framework, {
     KomodoDefiSdkConfig? config,
+    IKdfHostConfig? host,
     void Function(String)? onLog,
   }) {
     return KomodoDefiSdk._(
-      null,
+      host,
       config ?? const KomodoDefiSdkConfig(),
       framework,
       onLog,

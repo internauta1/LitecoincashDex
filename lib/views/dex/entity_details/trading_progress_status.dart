@@ -18,14 +18,11 @@ class SwapProgressStatus extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const double circleSize = 220.0;
+    if (isFailed) return const _FailedSwapStatus(circleSize: circleSize);
     if (progress == 100) {
       return const _CompletedSwapStatus(key: Key('swap-status-success'));
     }
-    return isFailed
-        ? const _FailedSwapStatus(
-            circleSize: circleSize,
-          )
-        : _InProgressSwapStatus(progress: progress, circleSize: circleSize);
+    return _InProgressSwapStatus(progress: progress, circleSize: circleSize);
   }
 }
 

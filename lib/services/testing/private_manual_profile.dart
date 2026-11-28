@@ -6,8 +6,9 @@ import 'package:web_dex/services/testing/disposable_runtime_profile.dart';
 /// Separate from the known disposable wallet. No wallet is created or imported.
 class PrivateManualProfile {
   PrivateManualProfile._(this.root);
-  static const approvedRoot =
-      r'E:\codex\LitecoinCashDEX-Next\.private-testing\manual-20261109';
+  static const approvedRoot = bool.fromEnvironment('LCC_NEXT_DUAL_MANUAL')
+      ? r'E:\codex\LitecoinCashDEX-Next\.private-testing\preview6-manual-hd'
+      : r'E:\codex\LitecoinCashDEX-Next\.private-testing\manual-20261109';
   static const markerName = 'NEXT_PRIVATE_MANUAL_PROFILE';
   static const markerValue = 'next-private-user-operated-v1';
   final String root;

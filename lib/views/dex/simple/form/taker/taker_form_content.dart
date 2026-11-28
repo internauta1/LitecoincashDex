@@ -28,48 +28,67 @@ class TakerFormContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return FormPlate(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          const SizedBox(height: 12),
-          SectionSwitcher(),
-          const SizedBox(height: 6),
-          DexFlipButtonOverlapper(
-            onTap: () async {
-              final takerBloc = context.read<TakerBloc>();
-              final selectedOrder = takerBloc.state.selectedOrder;
-              if (selectedOrder == null) return false;
+    return SwapFormPlate(
+      switcher: SectionSwitcher(),
+      fields: DexFlipButtonOverlapper(
+        onTap: () async {
+          final takerBloc = context.read<TakerBloc>();
+          final selectedOrder = takerBloc.state.selectedOrder;
+          if (selectedOrder == null) return false;
 
-              final coinsRepo = RepositoryProvider.of<CoinsRepo>(context);
-              final knownCoins = coinsRepo.getKnownCoins();
-              final buyCoin = knownCoins.firstWhereOrNull(
-                (element) => element.abbr == selectedOrder.coin,
-              );
-              if (buyCoin == null) return false;
+          final coinsRepo = RepositoryProvider.of<CoinsRepo>(context);
+          final knownCoins = coinsRepo.getKnownCoins();
+          final buyCoin = knownCoins.firstWhereOrNull(
+            (element) => element.abbr == selectedOrder.coin,
+          );
+          if (buyCoin == null) return false;
 
-              takerBloc.add(
-                TakerSetSellCoin(
-                  buyCoin,
-                  autoSelectOrderAbbr: takerBloc.state.sellCoin?.abbr,
-                ),
-              );
-              return true;
-            },
-            topWidget: const TakerFormSellItem(),
-            bottomWidget: const TakerFormBuyItem(),
-          ),
-          const TakerFormErrorList(),
-          const SizedBox(height: 24),
-          const TakerFormExchangeInfo(),
-          const SizedBox(height: 24),
-          const _FormControls(),
-          const SizedBox(height: 16),
-        ],
+          takerBloc.add(
+            TakerSetSellCoin(
+              buyCoin,
+              autoSelectOrderAbbr: takerBloc.state.sellCoin?.abbr,
+            ),
+          );
+          return true;
+        },
+        topWidget: const TakerFormSellItem(),
+        bottomWidget: const TakerFormBuyItem(),
       ),
+      errors: const TakerFormErrorList(),
+      details: const TakerFormExchangeInfo(),
+      actions: const _FormControls(),
     );
   }
+}
+
+class SwapFormPlate extends StatelessWidget {
+  const SwapFormPlate({
+    super.key,
+    required this.switcher,
+    required this.fields,
+    required this.details,
+    required this.actions,
+    this.errors = const SizedBox.shrink(),
+  });
+  final Widget switcher, fields, details, actions, errors;
+  @override
+  Widget build(BuildContext context) => FormPlate(
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const SizedBox(height: 12),
+        switcher,
+        const SizedBox(height: 6),
+        fields,
+        errors,
+        const SizedBox(height: 24),
+        details,
+        const SizedBox(height: 24),
+        actions,
+        const SizedBox(height: 16),
+      ],
+    ),
+  );
 }
 
 class _FormControls extends StatelessWidget {

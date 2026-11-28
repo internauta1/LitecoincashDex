@@ -34,6 +34,7 @@ class BestOrdersPanel extends StatefulWidget {
     required this.onUse,
     required this.signedIn,
     this.canUseOffer = true,
+    this.quoteOnly = false,
   });
   final BestOffersRepository repository;
   final int generation;
@@ -43,6 +44,7 @@ class BestOrdersPanel extends StatefulWidget {
   final void Function(BestOffersQuery, BestOffer) onUse;
   final bool signedIn;
   final bool canUseOffer;
+  final bool quoteOnly;
   @override
   State<BestOrdersPanel> createState() => _BestOrdersPanelState();
 }
@@ -91,7 +93,7 @@ class _BestOrdersPanelState extends State<BestOrdersPanel> {
     _focusedGroup = null;
     _visibleLimit = 20;
     _debounce = Timer(const Duration(milliseconds: 450), () {
-      if (!mounted || !widget.signedIn) return;
+      if (!mounted || (!widget.signedIn && !widget.quoteOnly)) return;
       final asset = widget.assets.where((a) => a.ticker == _coin).firstOrNull;
       if (asset == null) return;
       final volume = parseBestOffersVolume(_amount.text, asset.decimals);
@@ -183,7 +185,7 @@ class _BestOrdersPanelState extends State<BestOrdersPanel> {
             focused != null &&
             query != null &&
             focused.fits(query.volume!) &&
-            focusedActive &&
+            (widget.quoteOnly || focusedActive) &&
             !_controller.failed &&
             !_controller.loading;
         return BestOrdersCard(
@@ -313,7 +315,7 @@ class _BestOrdersPanelState extends State<BestOrdersPanel> {
                 ],
               ),
               if (_controller.loading) const LinearProgressIndicator(),
-              if (!widget.signedIn)
+              if (!widget.signedIn && !widget.quoteOnly)
                 const Text('Sign in to inspect offers in this session.')
               else if (query == null)
                 const Text('Enter a positive amount to see best orders.')
@@ -396,12 +398,10 @@ class _BestOrdersPanelState extends State<BestOrdersPanel> {
                     '${focused.coin} · limits ${displayBestOfferNumber(focused.min)}–${displayBestOfferNumber(focused.max)} ${query.coin}',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
-                  if (!focusedActive)
+                  if (!widget.quoteOnly && !focusedActive)
                     const Text('Activate both coins manually in Wallet first.'),
                   if (!widget.canUseOffer)
-                    const Text(
-                      'Switch to Taker order to use an existing offer.',
-                    ),
+                    Text('Switch to Taker order to use an existing offer.'),
                   if (!focused.fits(query.volume!))
                     const Text(
                       'This offer does not cover the requested amount.',
@@ -415,8 +415,8 @@ class _BestOrdersPanelState extends State<BestOrdersPanel> {
                         : null,
                     child: const Text('Use offer'),
                   ),
-                  const Text(
-                    'The offer is verified again before filling the form. Fees are estimated in the form.',
+                  Text(
+                    widget.quoteOnly ? 'The offer is verified again before filling the form.' : 'The offer is verified again before filling the form. Fees are estimated in the form.',
                     style: TextStyle(fontSize: 11),
                   ),
                 ],

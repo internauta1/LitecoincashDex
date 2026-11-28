@@ -35,6 +35,20 @@ class UpstreamArtifactTests(unittest.TestCase):
         config.write_text(json.dumps(lock), encoding='utf-8')
         return root, archive, engine, lock
 
+    def test_6133_provision_does_not_replace_8762(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            self.fixture(folder)
+            legacy = root / 'artifacts/kdf/windows.lock.json'
+            gleec = legacy.with_name('windows-6133.lock.json')
+            gleec.write_bytes(legacy.read_bytes())
+            old = root / 'artifacts/kdf/windows/mm2_lccnext_8762.exe'
+            old.parent.mkdir(parents=True)
+            old.write_bytes(b'existing-engine')
+            output = prepare.provision(root, upstream_archive=root / 'official.zip', network=6133)
+            self.assertEqual(output.name, 'kdf_lccnext_6133.exe')
+            self.assertEqual(old.read_bytes(), b'existing-engine')
+
     def test_extracts_only_verified_engine_without_extracting_archive_paths(self):
         with tempfile.TemporaryDirectory() as folder:
             root, archive, engine, lock = self.fixture(folder)

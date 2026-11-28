@@ -97,56 +97,56 @@ class _OrderbookViewState extends State<OrderbookView> {
           return Center(child: Text(LocaleKeys.orderBookEmpty.tr()));
         }
 
-        return GradientBorder(
-          innerColor: dexPageColors.frontPlate,
-          gradient: dexPageColors.formPlateGradient,
-          child: Container(
-            constraints: BoxConstraints(maxWidth: theme.custom.dexFormWidth),
-            padding: const EdgeInsets.symmetric(
-              horizontal: 16.0,
-              vertical: 16.0,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.max,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(left: 10),
-                  child: OrderbookTableTitle(
-                    LocaleKeys.orderBook.tr(),
-                    titleTextSize: 14,
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(top: 7),
-                  child: StreamBuilder<List<MyOrder>>(
-                    initialData: context.read<TradingEntitiesBloc>().myOrders,
-                    stream: context.read<TradingEntitiesBloc>().outMyOrders,
-                    builder: (context, ordersSnapshot) => OrderbookTable(
-                      orderbook,
-                      // Reuse the existing wallet-scoped cache: no extra RPCs.
-                      ownOrderUuids: ordersSnapshot.hasError
-                          ? const {}
-                          : (ordersSnapshot.data ?? const <MyOrder>[])
-                                .map(
-                                  (order) =>
-                                      normalizeTradingEntityUuid(order.uuid),
-                                )
-                                .whereType<String>()
-                                .toSet(),
-                      myOrder: widget.myOrder,
-                      selectedOrderUuid: widget.selectedOrderUuid,
-                      onAskClick: widget.onAskClick,
-                      onBidClick: widget.onBidClick,
-                    ),
-                  ),
-                ),
-              ],
+        return OrderbookCard(
+          child: StreamBuilder<List<MyOrder>>(
+            initialData: context.read<TradingEntitiesBloc>().myOrders,
+            stream: context.read<TradingEntitiesBloc>().outMyOrders,
+            builder: (context, ordersSnapshot) => OrderbookTable(
+              orderbook,
+              // Reuse the existing wallet-scoped cache: no extra RPCs.
+              ownOrderUuids: ordersSnapshot.hasError
+                  ? const {}
+                  : (ordersSnapshot.data ?? const <MyOrder>[])
+                        .map((order) => normalizeTradingEntityUuid(order.uuid))
+                        .whereType<String>()
+                        .toSet(),
+              myOrder: widget.myOrder,
+              selectedOrderUuid: widget.selectedOrderUuid,
+              onAskClick: widget.onAskClick,
+              onBidClick: widget.onBidClick,
             ),
           ),
         );
       },
     );
   }
+}
+
+class OrderbookCard extends StatelessWidget {
+  const OrderbookCard({super.key, required this.child});
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => GradientBorder(
+    innerColor: dexPageColors.frontPlate,
+    gradient: dexPageColors.formPlateGradient,
+    child: Container(
+      constraints: BoxConstraints(maxWidth: theme.custom.dexFormWidth),
+      padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 16.0),
+      child: Column(
+        mainAxisSize: MainAxisSize.max,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(left: 10),
+            child: OrderbookTableTitle(
+              LocaleKeys.orderBook.tr(),
+              titleTextSize: 14,
+            ),
+          ),
+          Padding(padding: const EdgeInsets.only(top: 7), child: child),
+        ],
+      ),
+    ),
+  );
 }

@@ -6581,7 +6581,7 @@
   },
   {
     "path": "sdk/packages/komodo_defi_sdk/lib/src/komodo_defi_sdk.dart",
-    "sha256": "5E627010CC254BBA659D5DA31824BFCD8535A78D1B272746A4E8919E36C05F71"
+    "sha256": "7E5A8AA97A455E5E12CB2082035A4BB5504C86E05CD1A0BDF4FDF2F510A5F27B"
   },
   {
     "path": "sdk/packages/komodo_defi_sdk/lib/src/market_data/market_data_manager.dart",
