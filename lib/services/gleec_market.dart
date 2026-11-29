@@ -48,7 +48,9 @@ class GleecMarket {
         debugPrint('market6133 supervisor=$category'),
   );
   static const port = 17994;
-  static const binaryName = 'kdf_lccnext_6133.exe';
+  static const binaryName = bool.fromEnvironment('LCC_NEXT_ISOLATED')
+      ? 'kdf_lccnext_6133_isolated.exe'
+      : 'kdf_lccnext_6133.exe';
   static const binaryHash =
       '7a1af90ae7f8a1463fbe84ad4c06eeca8c046424521f9f7be3dee9d4f5edaf35';
   static const _assets = 'packages/komodo_defi_framework/assets/config';

@@ -31,8 +31,9 @@ class ParallelMarketOperations implements IKdfOperations {
   }
 
   Future<void> select(DexNetwork target) async {
-    if (_disposed || (target == DexNetwork.gleec && !_secondaryReady)) {
-      throw StateError('Selected market unavailable');
+    if (_disposed) throw StateError('Network sessions closed');
+    if (target == DexNetwork.gleec && !_secondaryReady) {
+      throw const SecondaryMarketUnavailable();
     }
     market = target;
     _view++;
@@ -126,12 +127,10 @@ class ParallelMarketOperations implements IKdfOperations {
     if (trades.contains(method)) {
       final permitted =
           _hdLogin &&
-          _secondaryReady &&
+          (_secondaryReady ||
+              (method == 'cancel_order' && market == DexNetwork.komodo)) &&
           reviewedManualOrder?.call(method, market) == true;
-      final scopedPair =
-          manualTradingCoins.contains(request['base']) &&
-          manualTradingCoins.contains(request['rel']) &&
-          request['base'] != request['rel'];
+      final scopedPair = supportsManualPair(request['base'], request['rel']);
       if (!permitted ||
           !(method == 'cancel_order' ||
               ((method == 'sell' || method == 'setprice') && scopedPair))) {

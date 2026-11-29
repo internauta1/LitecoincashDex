@@ -4,6 +4,12 @@ import 'network_operations.dart';
 
 const manualTradingCoins = {'LCC', 'LCC-segwit', 'LTC', 'LTC-segwit', 'VAL'};
 
+Set<String> _tradableHdCoins = {};
+bool supportsManualPair(Object? base, Object? rel) =>
+    base != rel &&
+    _tradableHdCoins.contains(base) &&
+    _tradableHdCoins.contains(rel);
+
 Set<String> _catalogueHdCoins = {};
 bool supportsMarketAddresses(Object? ticker) =>
     manualTradingCoins.contains(ticker) || _catalogueHdCoins.contains(ticker);
@@ -32,6 +38,21 @@ void configureMarketAddresses(Object? catalogue) {
       supported.add(symbol);
   }
   _catalogueHdCoins = supported;
+  final walletOnly = {
+    for (final coin in coins)
+      if (coin['wallet_only'] == true) coin['coin'],
+  };
+  _tradableHdCoins = {
+    for (final coin in coins)
+      if (supported.contains(coin['coin']) &&
+          !walletOnly.contains(coin['coin']) &&
+          !(coin['protocol'] is Map &&
+              coin['protocol']['type'] == 'ERC20' &&
+              walletOnly.contains(
+                coin['protocol']['protocol_data']['platform'],
+              )))
+        coin['coin'] as String,
+  };
 }
 
 int marketAddressIndex(DexNetwork network) =>

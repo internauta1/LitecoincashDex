@@ -59,6 +59,42 @@ void main() {
       removeStartupFile: () async {},
     );
   });
+  test(
+    'an unavailable secondary allows only reviewed primary cancellation',
+    () async {
+      final ui = DexNetworkSession();
+      addTearDown(ui.dispose);
+      sessions = ParallelMarketOperations(
+        first,
+        second,
+        LocalConfig(
+          https: false,
+          port: 17994,
+          rpcPassword: 'synthetic-secondary',
+        ),
+        removeStartupFile: () async {},
+        reviewedManualOrder: ui.reviewedHere,
+      );
+      when(
+        () => second.kdfMain(any(), logLevel: any(named: 'logLevel')),
+      ).thenThrow(StateError('synthetic offline engine'));
+      await sessions.kdfMain({...login, 'enable_hd': true});
+      final cancel = {'method': 'cancel_order', 'uuid': 'synthetic-order'};
+      await expectLater(sessions.mm2Rpc(cancel), throwsStateError);
+      await expectLater(
+        sessions.select(DexNetwork.gleec),
+        throwsA(isA<SecondaryMarketUnavailable>()),
+      );
+      final result = await ui.submitReviewed(
+        ui.generation,
+        () => sessions.mm2Rpc(cancel),
+        method: 'cancel_order',
+      );
+      expect(result['engine'], 'first');
+      verifyNever(() => second.mm2Rpc(any()));
+    },
+  );
+
   test('manual HD order reaches only the reviewed engine and method', () async {
     final ui = DexNetworkSession();
     sessions = ParallelMarketOperations(
@@ -73,7 +109,35 @@ void main() {
       reviewedManualOrder: ui.reviewedHere,
     );
     ui.transition = sessions.select;
-    await sessions.kdfMain({...login, 'enable_hd': true});
+    await sessions.kdfMain({
+      ...login,
+      'enable_hd': true,
+      'coins': [
+        for (final ticker in [
+          'DASH',
+          'DGB',
+          'BTC',
+          'LCC',
+          'LCC-segwit',
+          'LTC',
+          'ETH',
+          'VIEW',
+        ])
+          {
+            'coin': ticker,
+            'protocol': {'type': ticker == 'ETH' ? 'ETH' : 'UTXO'},
+            'derivation_path': "m/44'/0'",
+            'wallet_only': ticker == 'VIEW',
+          },
+        {
+          'coin': 'TOKEN',
+          'protocol': {
+            'type': 'ERC20',
+            'protocol_data': {'platform': 'ETH'},
+          },
+        },
+      ],
+    });
     for (final net in [DexNetwork.komodo, DexNetwork.gleec]) {
       await ui.select(net);
       final req = {'method': 'setprice', 'base': 'LCC', 'rel': 'LTC'};
@@ -89,7 +153,45 @@ void main() {
       await expectLater(
         ui.submitReviewed(
           ui.generation,
-          () => sessions.mm2Rpc({...req, 'rel': 'ETH'}),
+          () => sessions.mm2Rpc({...req, 'rel': 'VIEW'}),
+          method: 'setprice',
+        ),
+        throwsStateError,
+      );
+      for (final lcc in ['LCC', 'LCC-segwit']) {
+        for (final pair in [
+          ('DASH', lcc),
+          (lcc, 'DASH'),
+          ('DGB', lcc),
+          (lcc, 'DGB'),
+          ('DGB', 'BTC'),
+          ('ETH', 'TOKEN'),
+        ]) {
+          for (final method in ['setprice', 'sell', 'trade_preimage']) {
+            final result = await ui.submitReviewed(
+              ui.generation,
+              () => sessions.mm2Rpc({
+                'method': method,
+                'base': pair.$1,
+                'rel': pair.$2,
+              }),
+              method: method,
+            );
+            expect(
+              result['engine'],
+              net == DexNetwork.komodo ? 'first' : 'second',
+            );
+          }
+        }
+      }
+      await expectLater(
+        ui.submitReviewed(
+          ui.generation,
+          () => sessions.mm2Rpc({
+            'method': 'setprice',
+            'base': 'DASH',
+            'rel': 'DASH',
+          }),
           method: 'setprice',
         ),
         throwsStateError,
@@ -218,7 +320,10 @@ void main() {
       () => second.kdfMain(any(), logLevel: any(named: 'logLevel')),
     ).thenAnswer((_) async => KdfStartupResult.spawnError);
     expect(await sessions.kdfMain(login), KdfStartupResult.ok);
-    await expectLater(sessions.select(DexNetwork.gleec), throwsStateError);
+    await expectLater(
+      sessions.select(DexNetwork.gleec),
+      throwsA(isA<SecondaryMarketUnavailable>()),
+    );
     expect((await sessions.mm2Rpc({'method': 'orderbook'}))['engine'], 'first');
   });
   test(

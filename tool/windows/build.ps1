@@ -87,7 +87,8 @@ try {
   if((Get-FileHash (Join-Path $output $engine)).Hash -cne 'FB641F1DF1CEB46D7C26F71BCA6BED12ACC07DEB188C7A96F93D20DF61B24AB2'){
     throw 'Packaged KDF mismatch'
   }
-  if ((Get-FileHash (Join-Path $output 'kdf_lccnext_6133.exe')).Hash -cne '7A1AF90AE7F8A1463FBE84AD4C06EECA8C046424521F9F7BE3DEE9D4F5EDAF35') {
+  $secondaryEngine=if($Mode -eq 'Production'){'kdf_lccnext_6133.exe'}else{'kdf_lccnext_6133_isolated.exe'}
+  if ((Get-FileHash (Join-Path $output $secondaryEngine)).Hash -cne '7A1AF90AE7F8A1463FBE84AD4C06EECA8C046424521F9F7BE3DEE9D4F5EDAF35') {
     throw 'Packaged 6133 KDF mismatch'
   }
   [pscustomobject]@{secondaryNetid=6133;readOnlyProbeRpc=17994;mode=$Mode;netid=8762;rpc=$(if($Mode -ne 'Production'){17993}else{17883});

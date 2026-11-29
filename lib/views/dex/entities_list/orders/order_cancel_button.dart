@@ -63,7 +63,7 @@ class _OrderCancelButtonState extends State<OrderCancelButton> {
       _isCancelling = false;
     });
     if (error != null) {
-      // TODO(Francois): move to bloc / data layer?
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
       log(
         'Error order cancellation: $error',
         path: 'order_item => _onCancel',

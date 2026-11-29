@@ -6,6 +6,8 @@ import 'package:web_dex/bloc/taker_form/taker_event.dart';
 import 'package:web_dex/blocs/maker_form_bloc.dart';
 import 'package:web_dex/blocs/orderbook_bloc.dart';
 import 'package:web_dex/services/dex_network/network_session.dart';
+import 'package:web_dex/services/dex_network/network_operations.dart'
+    show SecondaryMarketUnavailable;
 import 'common/dex_text_button.dart';
 
 /// Both networks use exactly the existing Maker/Taker form and its validators.
@@ -45,6 +47,12 @@ class _TradingNetworkSelectorState extends State<TradingNetworkSelector> {
       maker.clear();
       taker.add(TakerClear());
       await session.select(target);
+    } on SecondaryMarketUnavailable {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('GLEEC 6133 is unavailable.')),
+        );
+      }
     } catch (_) {
       if (mounted)
         ScaffoldMessenger.of(context).showSnackBar(

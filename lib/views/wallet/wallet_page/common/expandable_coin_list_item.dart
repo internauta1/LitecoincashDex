@@ -19,7 +19,6 @@ import 'package:web_dex/shared/constants.dart';
 import 'package:web_dex/shared/utils/formatters.dart';
 import 'package:web_dex/shared/utils/utils.dart';
 import 'package:web_dex/shared/widgets/coin_balance.dart';
-import 'package:web_dex/shared/widgets/coin_fiat_balance.dart';
 import 'package:web_dex/shared/widgets/coin_item/coin_item.dart';
 import 'package:web_dex/shared/widgets/coin_item/coin_item_size.dart';
 import 'package:web_dex/views/wallet/common/address_icon.dart';
@@ -485,11 +484,22 @@ class _AddressRow extends StatelessWidget {
                 fontWeight: FontWeight.w500,
               ),
             ),
-            CoinFiatBalance(
-              coin,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
+            BlocSelector<CoinsBloc, CoinsState, double?>(
+              selector: (state) =>
+                  state.getPriceForAsset(coin.id)?.price?.toDouble(),
+              builder: (context, price) {
+                final value = hideBalances
+                    ? maskedBalanceText
+                    : price == null
+                    ? kBalancePlaceholder
+                    : formatUsdValue(price * pubkey.balance.spendable.toDouble());
+                return Text(
+                  ' ($value)',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                );
+              },
             ),
           ],
         ),

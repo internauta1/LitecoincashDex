@@ -1,5 +1,9 @@
 import 'package:komodo_defi_framework/komodo_defi_framework.dart';
 
+class SecondaryMarketUnavailable implements Exception {
+  const SecondaryMarketUnavailable();
+}
+
 enum DexNetwork {
   komodo(8762),
   gleec(6133);
