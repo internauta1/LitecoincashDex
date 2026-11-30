@@ -1,3 +1,5 @@
+import 'package:komodo_defi_rpc_methods/komodo_defi_rpc_methods.dart'
+    show EthWithTokensActivationParams;
 import 'dart:convert';
 import 'dart:io';
 import 'package:crypto/crypto.dart';
@@ -16,6 +18,7 @@ import 'network_operations.dart';
 import 'parallel_market_operations.dart';
 import 'encrypted_wallet_copy.dart';
 import 'network_session.dart';
+import 'secondary_coin_catalog.dart';
 
 KomodoDefiSdk createTradingSdk({
   required KomodoDefiSdkConfig config,
@@ -60,6 +63,23 @@ KomodoDefiSdk createTradingSdk({
       gleec,
       secondaryHost,
       removeStartupFile: launcher.removeStartupSecret,
+      platformParams: (ticker) async {
+        final config =
+            jsonDecode(
+                  await rootBundle.loadString(
+                    'packages/komodo_defi_framework/assets/config/coins_config.json',
+                  ),
+                )
+                as Map;
+        final entry = config[ticker];
+        if (entry is! Map<String, dynamic> ||
+            entry['coin'] != ticker ||
+            entry['protocol']?['type'] != 'ETH' ||
+            entry['wallet_only'] == true) {
+          throw StateError('Missing platform configuration');
+        }
+        return EthWithTokensActivationParams.fromJson(entry).toRpcParams();
+      },
       reviewedManualOrder: (manual || publicDual)
           ? DexNetworkSession.instance.reviewedHere
           : null,
@@ -218,7 +238,10 @@ class _GleecSessionLauncher {
         'dbdir': networkDb.path,
       });
       final catalog = File(p.join(directory.path, 'coins.json'));
-      await catalog.writeAsString(jsonEncode(params['coins']), flush: true);
+      await catalog.writeAsString(
+        jsonEncode(secondaryCoinCatalog(params['coins'] as List)),
+        flush: true,
+      );
       final config = File(p.join(directory.path, 'session.json'));
       await config.writeAsString(jsonEncode(settings), flush: true);
       _settings = config;

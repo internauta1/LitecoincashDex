@@ -12,6 +12,7 @@ class ParallelMarketOperations implements IKdfOperations {
     this.secondaryConfig, {
     required this.removeStartupFile,
     this.onStartupDuration,
+    this.platformParams,
     this.reviewedManualOrder,
   });
   final bool Function(Object? method, DexNetwork network)? reviewedManualOrder;
@@ -22,6 +23,10 @@ class ParallelMarketOperations implements IKdfOperations {
   DexNetwork market = DexNetwork.komodo;
   bool _secondaryReady = false, _disposed = false;
   bool _hdLogin = false;
+  final Future<Map<String, dynamic>> Function(String ticker)? platformParams;
+  final _nativePlatforms = <String>{};
+  final _tokenPlatforms = <String, String>{};
+  final _pendingTokenChecks = <String, Future<String?>>{};
   int _view = 0, _sessionGeneration = 0;
   Future<void> _lifecycle = Future.value();
   Future<T> _serialize<T>(Future<T> Function() action) {
@@ -120,6 +125,95 @@ class ParallelMarketOperations implements IKdfOperations {
       ? market
       : DexNetwork.komodo;
 
+  // Recover a missing catalogue token only during a quote. Order writes are
+  // never retried. The second engine inherits its own activated HD platform.
+  Future<String?> _prepareMissingToken(
+    String token,
+    String platform,
+    int epoch,
+  ) async {
+    bool current() =>
+        !_disposed && _secondaryReady && epoch == _sessionGeneration;
+    Future<Set<String>> enabled(IKdfOperations engine, String password) async {
+      final response = await engine.mm2Rpc({
+        'mmrpc': '2.0',
+        'method': 'get_enabled_coins',
+        'userpass': password,
+      });
+      final result = response['result'];
+      if (result is! Map || result['coins'] is! List) {
+        throw StateError('Enabled assets unavailable');
+      }
+      return {
+        for (final row in (result['coins'] as List).whereType<Map>())
+          if (row['ticker'] is String) row['ticker'] as String,
+      };
+    }
+
+    try {
+      final password = secondaryConfig.rpcPassword;
+      var coins = await enabled(secondary, password);
+      if (!current()) return 'Market session changed.';
+      if (!coins.contains(platform)) {
+        final load = platformParams;
+        if (load == null)
+          return 'Activate $platform on GLEEC 6133 before quoting $token.';
+        final params = await load(platform);
+        if (!current()) return 'Market session changed.';
+        final activation = await secondary.mm2Rpc(
+          _activationFor({
+            'mmrpc': '2.0',
+            'method': 'enable_eth_with_tokens',
+            'userpass': password,
+            'params': {
+              ...params,
+              'ticker': platform,
+              'erc20_tokens_requests': <dynamic>[],
+              'get_balances': true,
+            },
+          }, DexNetwork.gleec),
+        );
+        if (!current()) return 'Market session changed.';
+        coins = await enabled(secondary, password);
+        if (!current()) return 'Market session changed.';
+        if (!coins.contains(platform)) {
+          final category = activation['error_type'];
+          const known = {
+            'PlatformCoinCreationError',
+            'PlatformConfigIsNotFound',
+            'CoinProtocolParseError',
+            'UnexpectedDerivationMethod',
+            'UnexpectedPlatformProtocol',
+            'PlatformIsAlreadyActivated',
+            'Transport',
+            'InternalError',
+            'PrivKeyNotAllowed',
+            'InvalidPayload',
+            'UnreachableNodes',
+          };
+          final detail = known.contains(category) ? ' ($category)' : '';
+          return 'GLEEC 6133 could not activate $platform$detail.';
+        }
+      }
+      if (platform == token || coins.contains(token)) return null;
+      final activation = await secondary.mm2Rpc({
+        'mmrpc': '2.0',
+        'method': 'enable_erc20',
+        'userpass': password,
+        'params': {'ticker': token, 'activation_params': <String, dynamic>{}},
+      });
+      if (!current()) return 'Market session changed.';
+      if (activation.containsKey('error') || activation['result'] == null) {
+        if (!(await enabled(secondary, password)).contains(token)) {
+          return 'GLEEC 6133 could not activate $token on $platform.';
+        }
+      }
+      return null;
+    } catch (_) {
+      return 'Could not verify $token activation on GLEEC 6133.';
+    }
+  }
+
   @override
   Future<Map<String, dynamic>> mm2Rpc(Map<String, dynamic> request) async {
     if (_disposed) throw StateError('Network sessions closed');
@@ -185,10 +279,43 @@ class ParallelMarketOperations implements IKdfOperations {
     final rpc = Map<String, dynamic>.of(request);
     if (network == DexNetwork.gleec)
       rpc['userpass'] = secondaryConfig.rpcPassword;
-    final response = await (network == DexNetwork.komodo ? primary : secondary)
+    final epoch = _sessionGeneration;
+    var response = await (network == DexNetwork.komodo ? primary : secondary)
         .mm2Rpc(rpc);
     if (_disposed || view != _view)
       throw StateError('Market selection changed');
+    final data = response['error_data'];
+    final token = data is Map ? data['coin'] : null;
+    final args = request['params'];
+    if (_hdLogin &&
+        network == DexNetwork.gleec &&
+        method == 'trade_preimage' &&
+        response['error_type'] == 'NoSuchCoin' &&
+        token is String &&
+        args is Map &&
+        (args['base'] == token || args['rel'] == token) &&
+        (_tokenPlatforms.containsKey(token) ||
+            _nativePlatforms.contains(token)) &&
+        epoch == _sessionGeneration) {
+      final pending = _pendingTokenChecks.putIfAbsent(
+        token,
+        () =>
+            _prepareMissingToken(token, _tokenPlatforms[token] ?? token, epoch),
+      );
+      final problem = await pending;
+      if (identical(_pendingTokenChecks[token], pending))
+        _pendingTokenChecks.remove(token);
+      if (_disposed ||
+          !_secondaryReady ||
+          view != _view ||
+          epoch != _sessionGeneration) {
+        throw StateError('Market selection changed');
+      }
+      if (problem != null) return {...response, 'error': problem};
+      response = await secondary.mm2Rpc(rpc);
+      if (_disposed || view != _view || epoch != _sessionGeneration)
+        throw StateError('Market selection changed');
+    }
     return response;
   }
 
@@ -207,6 +334,32 @@ class ParallelMarketOperations implements IKdfOperations {
     if (result == KdfStartupResult.alreadyRunning) return result;
     _secondaryReady = false;
     configureMarketAddresses(params['coins']);
+    _tokenPlatforms.clear();
+    _nativePlatforms.clear();
+    final catalogue = params['coins'];
+    if (catalogue is List) {
+      for (final coin in catalogue.whereType<Map>()) {
+        final ticker = coin['coin'];
+        final protocol = coin['protocol'];
+        if (ticker is String &&
+            protocol is Map &&
+            protocol['type'] == 'ETH' &&
+            coin['wallet_only'] != true &&
+            supportsMarketAddresses(ticker)) {
+          _nativePlatforms.add(ticker);
+        }
+        if (ticker is! String ||
+            protocol is! Map ||
+            protocol['type'] != 'ERC20')
+          continue;
+        final details = protocol['protocol_data'];
+        if (details is Map &&
+            details['platform'] is String &&
+            supportsManualPair(ticker, details['platform'])) {
+          _tokenPlatforms[ticker] = details['platform'] as String;
+        }
+      }
+    }
     _hdLogin =
         params['enable_hd'] == true &&
         params['allow_registrations'] == false &&
@@ -242,6 +395,9 @@ class ParallelMarketOperations implements IKdfOperations {
     _secondaryReady = false;
     _hdLogin = false;
     _sessionGeneration++;
+    _pendingTokenChecks.clear();
+    _tokenPlatforms.clear();
+    _nativePlatforms.clear();
     _view++;
     final results = await Future.wait([primary.kdfStop(), secondary.kdfStop()]);
     for (final status in results) {
