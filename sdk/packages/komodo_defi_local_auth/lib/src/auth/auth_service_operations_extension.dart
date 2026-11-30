@@ -126,7 +126,7 @@ extension KdfAuthServiceOperationsExtension on KdfAuthService {
           _logger.severe(
             'Authenticated wallet identity failed health verification',
           );
-          await _clearFailedAuthenticatedKdfWithinWriteLock();
+          await _clearFailedAuthenticatedKdfWithinWriteLock('healthIdentity', error);
           return;
         }
 

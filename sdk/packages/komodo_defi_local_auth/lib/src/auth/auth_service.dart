@@ -429,8 +429,8 @@ class KdfAuthService implements IAuthService {
         final KdfUser? activeUser;
         try {
           activeUser = await _resolveActiveUserWithinWriteLock();
-        } catch (_) {
-          await _clearFailedAuthenticatedKdfWithinWriteLock();
+        } catch (error) {
+          await _clearFailedAuthenticatedKdfWithinWriteLock('existingSession', error);
           rethrow;
         }
         if (activeUser?.walletId.name == walletName) {
@@ -466,8 +466,8 @@ class KdfAuthService implements IAuthService {
         final user = await _authenticateUser(config);
         _emitAuthStateChange(user);
         return user;
-      } catch (_) {
-        await _clearFailedAuthenticatedKdfWithinWriteLock();
+      } catch (error) {
+        await _clearFailedAuthenticatedKdfWithinWriteLock('signIn', error);
         rethrow;
       }
     });
@@ -554,8 +554,8 @@ class KdfAuthService implements IAuthService {
             // HD gap scan can be told so on this sign-in only.
             _walletsGeneratedThisSession.add(currentUser.walletId.compoundId);
           }
-        } catch (_) {
-          await _clearFailedAuthenticatedKdfWithinWriteLock();
+        } catch (error) {
+          await _clearFailedAuthenticatedKdfWithinWriteLock('registration', error);
           rethrow;
         }
         writePathStopwatch.stop();
@@ -693,7 +693,7 @@ class KdfAuthService implements IAuthService {
         // of a bad identity turns one transient blip on the loopback RPC into
         // `kdfStop()` plus a forced sign-out, losing the whole session.
         if (_isKdfUnreachable(error)) rethrow;
-        await _clearFailedAuthenticatedKdfWithinWriteLock();
+        await _clearFailedAuthenticatedKdfWithinWriteLock('activeUserRead', error);
         rethrow;
       } finally {
         held.stop();
@@ -774,7 +774,7 @@ class KdfAuthService implements IAuthService {
         // logout or a wallet replacement. Preserve the session until a fresh
         // identity response can establish its state.
         if (!activeUserResolutionCompleted && !_isKdfUnreachable(error)) {
-          await _clearFailedAuthenticatedKdfWithinWriteLock();
+          await _clearFailedAuthenticatedKdfWithinWriteLock('authenticatedWrite', error);
         }
         rethrow;
       }
@@ -1266,7 +1266,7 @@ class KdfAuthService implements IAuthService {
         // Update internal state and emit auth state change.
         _emitAuthStateChange(activeUser);
       } catch (error) {
-        await _clearFailedAuthenticatedKdfWithinWriteLock();
+        await _clearFailedAuthenticatedKdfWithinWriteLock('restoreSession', error);
         throw AuthException(
           'Failed to restore session: $error',
           type: AuthExceptionType.generalAuthError,

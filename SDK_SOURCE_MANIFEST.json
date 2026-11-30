@@ -4557,7 +4557,7 @@
   },
   {
     "path": "sdk/packages/komodo_defi_local_auth/lib/src/auth/auth_service.dart",
-    "sha256": "C79F7C72CD4E3BE0D1ED13BF21633EF825395EFBBB4CF97DB1AC08C613FB03B1"
+    "sha256": "5D0ACF4A468003628B08B751DEFC1D7AE8011038CDE15B19D3DF913351937829"
   },
   {
     "path": "sdk/packages/komodo_defi_local_auth/lib/src/auth/auth_service_auth_extension.dart",
@@ -4565,11 +4565,11 @@
   },
   {
     "path": "sdk/packages/komodo_defi_local_auth/lib/src/auth/auth_service_kdf_extension.dart",
-    "sha256": "7AA9107CC3A062620270762F1FBE020CC17C8EA59E343D7652F440F69C6CCBE5"
+    "sha256": "1D9EC85EA9DD7FBF0C36A38650ACC073F5A32163972307AA7B1FBA4B84A4283F"
   },
   {
     "path": "sdk/packages/komodo_defi_local_auth/lib/src/auth/auth_service_operations_extension.dart",
-    "sha256": "806F29A0A4A85929A1F95C73BC8F1DD2BFA91D3167716CF6FEFEAE71CDE1DE21"
+    "sha256": "8BC871A7C39CAC3BCBA862C33EB58E3208DAD935A13FC31224C7C81F1D8783B2"
   },
   {
     "path": "sdk/packages/komodo_defi_local_auth/lib/src/auth/auth_session.dart",

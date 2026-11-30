@@ -9,6 +9,7 @@ import 'package:web_dex/services/dex_network/network_session.dart';
 import 'package:web_dex/services/dex_network/network_operations.dart'
     show SecondaryMarketUnavailable;
 import 'common/dex_text_button.dart';
+import 'package:web_dex/common/screen.dart' show isMobile;
 
 /// Both networks use exactly the existing Maker/Taker form and its validators.
 class TradingNetworkSelector extends StatefulWidget {
@@ -68,41 +69,51 @@ class _TradingNetworkSelectorState extends State<TradingNetworkSelector> {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: session,
-    builder: (context, _) => Column(
-      children: [
-        Center(
-          child: Wrap(
-            alignment: WrapAlignment.center,
-            spacing: 8,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              for (final entry in {
-                DexNetwork.komodo: 'Komodo 8762',
-                DexNetwork.gleec: 'GLEEC 6133',
-              }.entries)
-                Semantics(
-                  button: true,
-                  selected: session.network == entry.key,
-                  child: DexTextButton(
-                    text: entry.value,
-                    isActive: session.network == entry.key,
-                    onTap: () => select(entry.key),
+    builder: (context, _) {
+      final controls = Wrap(
+        alignment: WrapAlignment.center,
+        spacing: 8,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          for (final entry in {
+            DexNetwork.komodo: 'Komodo 8762',
+            DexNetwork.gleec: 'GLEEC 6133',
+          }.entries)
+            Semantics(
+              button: true,
+              selected: session.network == entry.key,
+              child: DexTextButton(
+                text: entry.value,
+                isActive: session.network == entry.key,
+                onTap: () => select(entry.key),
+              ),
+            ),
+        ],
+      );
+      return Column(
+        children: [
+          if (isMobile)
+            Center(child: controls)
+          else
+            Row(
+              children: [
+                const Spacer(),
+                Expanded(flex: 6, child: Center(child: controls)),
+                const Spacer(flex: 5),
+              ],
+            ),
+          const SizedBox(height: 8),
+          Expanded(
+            child: preparing || session.switching
+                ? const Center(child: CircularProgressIndicator())
+                : KeyedSubtree(
+                    key: ValueKey('network-${session.generation}'),
+                    child: widget.form,
                   ),
-                ),
-            ],
           ),
-        ),
-        const SizedBox(height: 8),
-        Expanded(
-          child: preparing || session.switching
-              ? const Center(child: CircularProgressIndicator())
-              : KeyedSubtree(
-                  key: ValueKey('network-${session.generation}'),
-                  child: widget.form,
-                ),
-        ),
-      ],
-    ),
+        ],
+      );
+    },
   );
 }

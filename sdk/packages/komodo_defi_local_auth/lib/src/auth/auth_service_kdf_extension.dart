@@ -253,7 +253,15 @@ extension KdfExtensions on KdfAuthService {
     _emitAuthStateChange(null);
   }
 
-  Future<void> _clearFailedAuthenticatedKdfWithinWriteLock() async {
+  Future<void> _clearFailedAuthenticatedKdfWithinWriteLock(String phase, Object error) async {
+    final category = error is AuthException
+        ? error.type.name
+        : error is FormatException
+        ? 'invalidFormat'
+        : error is StateError
+        ? 'invalidState'
+        : 'other';
+    _logger.warning('Session cleanup: phase=$phase category=$category');
     try {
       await _stopKdf();
     } catch (error) {

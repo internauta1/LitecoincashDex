@@ -52,7 +52,7 @@ void main() {
     },
   );
 
-  testWidgets('network controls are centered on the full Swap tab width', (
+  testWidgets('network controls are centered on the desktop form column', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(1200, 600));
@@ -86,7 +86,7 @@ void main() {
     );
     final first = button('Komodo 8762');
     final last = button('GLEEC 6133');
-    expect((first.left + last.right) / 2, closeTo(600, 1));
+    expect((first.left + last.right) / 2, closeTo(400, 1));
     await tester.pumpWidget(const SizedBox.shrink());
     session.dispose();
   });
