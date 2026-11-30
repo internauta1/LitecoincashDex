@@ -7,7 +7,7 @@ class StatisticCard extends StatelessWidget {
   // Text shown under the stat value title. Uses default of bodySmall style.
   final Widget caption;
 
-  // The value of the stat used for the title. If null, shows a skeleton placeholder
+  // The value of the stat used for the title. Shows a placeholder when both value and valueText are absent.
   final double? value;
   final String? valueText;
 
@@ -74,7 +74,7 @@ class StatisticCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     // Value or skeleton placeholder
-                    value != null
+                    valueText != null || value != null
                         ? AutoScrollText(
                             text: valueText ?? _valueFormatter.format(value!),
                             style: Theme.of(context).textTheme.titleLarge

@@ -36,6 +36,7 @@ class AssetOverviewBloc extends Bloc<AssetOverviewEvent, AssetOverviewState> {
   final _log = Logger('AssetOverviewBloc');
   Timer? _updateTimer;
   ReadRequestScope? _request;
+  ReadRequestScope? _portfolioLoad;
 
   ReadRequestScope _beginRequest() {
     _request?.cancel();
@@ -104,17 +105,16 @@ class AssetOverviewBloc extends Bloc<AssetOverviewEvent, AssetOverviewState> {
     Emitter<AssetOverviewState> emit,
   ) async {
     final request = _beginRequest();
+    _portfolioLoad = request;
     try {
       if (event.coins.isEmpty) {
-        _log.warning('No coins to load portfolio overview for');
-        return;
+        throw StateError('No coins for portfolio overview');
       }
 
       final supportedCoins = await event.coins.filterSupportedCoins();
       request.check();
       if (supportedCoins.isEmpty) {
-        _log.warning('No supported coins to load portfolio overview for');
-        return;
+        throw StateError('No supported coins for portfolio overview');
       }
 
       await supportedCoins.waitForActivationThreshold(_sdk);
@@ -123,8 +123,7 @@ class AssetOverviewBloc extends Bloc<AssetOverviewEvent, AssetOverviewState> {
       final activeCoins = await supportedCoins.removeInactiveCoins(_sdk);
       request.check();
       if (activeCoins.isEmpty) {
-        _log.warning('No active coins to load portfolio overview for');
-        return;
+        throw StateError('No active coins for portfolio overview');
       }
 
       final profitLossesFutures = activeCoins.map(
@@ -172,6 +171,8 @@ class AssetOverviewBloc extends Bloc<AssetOverviewEvent, AssetOverviewState> {
           error: 'Portfolio data is unavailable. Try again later.',
         ),
       );
+    } finally {
+      if (identical(_portfolioLoad, request)) _portfolioLoad = null;
     }
   }
 
@@ -218,6 +219,7 @@ class AssetOverviewBloc extends Bloc<AssetOverviewEvent, AssetOverviewState> {
     _request?.cancel();
     _updateTimer?.cancel();
     _updateTimer = Timer.periodic(event.updateFrequency, (_) {
+      if (_portfolioLoad?.isCancelled == false) return;
       add(
         PortfolioAssetsOverviewLoadRequested(
           coins: event.coins,
