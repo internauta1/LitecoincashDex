@@ -20,8 +20,6 @@ final class PortfolioGrowthChartLoadSuccess extends PortfolioGrowthState {
     required this.percentageIncrease,
     required super.selectedPeriod,
     required this.totalBalance,
-    required this.totalChange24h,
-    required this.percentageChange24h,
     required this.totalCoins,
     required this.coinsWithKnownBalance,
     required this.coinsWithKnownBalanceAndFiat,
@@ -31,8 +29,6 @@ final class PortfolioGrowthChartLoadSuccess extends PortfolioGrowthState {
   final ChartData portfolioGrowth;
   final double percentageIncrease;
   final double totalBalance;
-  final double totalChange24h;
-  final double percentageChange24h;
   final int totalCoins;
   final int coinsWithKnownBalance;
   final int coinsWithKnownBalanceAndFiat;
@@ -44,8 +40,6 @@ final class PortfolioGrowthChartLoadSuccess extends PortfolioGrowthState {
     percentageIncrease,
     selectedPeriod,
     totalBalance,
-    totalChange24h,
-    percentageChange24h,
     totalCoins,
     coinsWithKnownBalance,
     coinsWithKnownBalanceAndFiat,

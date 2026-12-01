@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
-import 'auto_scroll_text.dart';
-
 class StatisticCard extends StatelessWidget {
   // Text shown under the stat value title. Uses default of bodySmall style.
   final Widget caption;
@@ -75,10 +73,16 @@ class StatisticCard extends StatelessWidget {
                   children: [
                     // Value or skeleton placeholder
                     valueText != null || value != null
-                        ? AutoScrollText(
-                            text: valueText ?? _valueFormatter.format(value!),
-                            style: Theme.of(context).textTheme.titleLarge
-                                ?.copyWith(fontWeight: FontWeight.w600),
+                        ? FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: AlignmentDirectional.centerStart,
+                            child: Text(
+                              valueText ?? _valueFormatter.format(value!),
+                              style: Theme.of(context).textTheme.titleLarge
+                                  ?.copyWith(fontWeight: FontWeight.w600),
+                              maxLines: 1,
+                              softWrap: false,
+                            ),
                           )
                         : _ValuePlaceholder(),
                     const SizedBox(height: 4),

@@ -10,7 +10,6 @@ import 'package:web_dex/analytics/wallet_load_timeline.dart';
 import 'package:web_dex/bloc/analytics/analytics_bloc.dart';
 import 'package:web_dex/bloc/auth_bloc/auth_bloc.dart';
 import 'package:web_dex/bloc/assets_overview/bloc/asset_overview_bloc.dart';
-import 'package:web_dex/bloc/cex_market_data/portfolio_growth/portfolio_growth_bloc.dart';
 import 'package:web_dex/bloc/coins_bloc/coins_bloc.dart';
 import 'package:web_dex/bloc/settings/settings_bloc.dart';
 import 'package:web_dex/bloc/settings/settings_event.dart';
@@ -20,17 +19,6 @@ import 'package:web_dex/shared/constants.dart';
 import 'package:web_dex/shared/utils/balance_utils.dart';
 import 'package:web_dex/shared/utils/utils.dart';
 import 'package:web_dex/views/wallet/wallet_page/wallet_main/balance_summary_widget.dart';
-
-// TODO(@takenagain): Please clean up the widget structure and bloc usage for
-// the wallet overview. It may be better to split this into a separate bloc
-// instead of the changes we've made to the existing PortfolioGrowthBloc since
-// that bloc is primarily focused on chart data.
-//
-// IMPLEMENTATION NOTES:
-// - Current Balance: Uses calculated total balance from the SDK
-// - 24h Change: Uses PortfolioGrowthBloc.percentageChange24h and totalChange24h
-// - All-time Investment: Uses AssetOverviewBloc.totalInvestment
-// - All-time Profit: Uses AssetOverviewBloc.profitAmount and profitIncreasePercentage
 
 class WalletOverview extends StatefulWidget {
   const WalletOverview({
@@ -122,37 +110,23 @@ class _WalletOverviewState extends State<WalletOverview> {
         final List<Widget> statisticCards = [
           // For mobile, use BalanceSummaryWidget; for desktop, use StatisticCard
           if (isMobile) ...[
-            // Get 24h change data from the PortfolioGrowthBloc
-            BlocBuilder<PortfolioGrowthBloc, PortfolioGrowthState>(
-              builder: (context, state) {
-                final double totalChange24h =
-                    state is PortfolioGrowthChartLoadSuccess
-                    ? state.totalChange24h
-                    : 0.0;
-                final double percentageChange24h =
-                    state is PortfolioGrowthChartLoadSuccess
-                    ? state.percentageChange24h
-                    : 0.0;
-
-                return BalanceSummaryWidget(
-                  totalBalance: totalBalance,
-                  changeAmount: totalChange24h,
-                  changePercentage: percentageChange24h,
-                  onTap: widget.onAssetsPressed,
-                  onLongPress: totalBalance != null && !hideBalances
-                      ? () {
-                          final formattedValue = NumberFormat.currency(
-                            symbol: '\$',
-                          ).format(totalBalance);
-                          copyToClipBoard(context, formattedValue);
-                        }
-                      : null,
-                  hideBalances: hideBalances,
-                  onToggleHideBalances: () {
-                    context.read<SettingsBloc>().add(
-                      HideBalancesChanged(hideBalances: !hideBalances),
-                    );
-                  },
+            BalanceSummaryWidget(
+              totalBalance: totalBalance,
+              changeAmount: walletTotal.change?.amount,
+              changePercentage: walletTotal.change?.percent,
+              onTap: widget.onAssetsPressed,
+              onLongPress: totalBalance != null && !hideBalances
+                  ? () {
+                      final formattedValue = NumberFormat.currency(
+                        symbol: '\$',
+                      ).format(totalBalance);
+                      copyToClipBoard(context, formattedValue);
+                    }
+                  : null,
+              hideBalances: hideBalances,
+              onToggleHideBalances: () {
+                context.read<SettingsBloc>().add(
+                  HideBalancesChanged(hideBalances: !hideBalances),
                 );
               },
             ),
@@ -183,28 +157,15 @@ class _WalletOverviewState extends State<WalletOverview> {
                       copyToClipBoard(context, formattedValue);
                     }
                   : null,
-              trendWidget: totalBalance != null && !hideBalances
-                  ? BlocBuilder<PortfolioGrowthBloc, PortfolioGrowthState>(
-                      builder: (context, state) {
-                        final double totalChange =
-                            state is PortfolioGrowthChartLoadSuccess
-                            ? state.percentageChange24h
-                            : 0.0;
-                        final double totalChange24h =
-                            state is PortfolioGrowthChartLoadSuccess
-                            ? state.totalChange24h
-                            : 0.0;
-
-                        return TrendPercentageText(
-                          percentage: totalChange,
-                          upColor: themeCustom.increaseColor,
-                          downColor: themeCustom.decreaseColor,
-                          value: totalChange24h,
-                          valueFormatter: NumberFormat.currency(
-                            symbol: '\$',
-                          ).format,
-                        );
-                      },
+              trendWidget: walletTotal.change != null && !hideBalances
+                  ? TrendPercentageText(
+                      percentage: walletTotal.change!.percent,
+                      upColor: themeCustom.increaseColor,
+                      downColor: themeCustom.decreaseColor,
+                      value: walletTotal.change!.amount,
+                      valueFormatter: NumberFormat.currency(
+                        symbol: '\$',
+                      ).format,
                     )
                   : null,
             ),

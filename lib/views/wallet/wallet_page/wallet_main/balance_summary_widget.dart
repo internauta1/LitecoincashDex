@@ -58,7 +58,10 @@ class BalanceSummaryWidget extends StatelessWidget {
                     : _BalancePlaceholder(),
                 const SizedBox(height: 12),
                 // Change indicator using TrendPercentageText or placeholder
-                totalBalance != null && !hideBalances
+                totalBalance != null &&
+                        !hideBalances &&
+                        changeAmount != null &&
+                        changePercentage != null
                     ? TrendPercentageText(
                         percentage: changePercentage,
                         upColor: themeCustom.increaseColor,
@@ -67,7 +70,9 @@ class BalanceSummaryWidget extends StatelessWidget {
                         valueFormatter: (value) =>
                             NumberFormat.currency(symbol: '\$').format(value),
                       )
-                    : _ChangePlaceholder(),
+                    : totalBalance == null
+                    ? _ChangePlaceholder()
+                    : const SizedBox.shrink(),
               ],
             ),
             if (onToggleHideBalances != null)
@@ -79,8 +84,10 @@ class BalanceSummaryWidget extends StatelessWidget {
                   iconSize: 20,
                   visualDensity: VisualDensity.compact,
                   padding: EdgeInsets.zero,
-                  constraints:
-                      const BoxConstraints(minWidth: 32, minHeight: 32),
+                  constraints: const BoxConstraints(
+                    minWidth: 32,
+                    minHeight: 32,
+                  ),
                   icon: Icon(
                     hideBalances
                         ? Icons.visibility_off_outlined

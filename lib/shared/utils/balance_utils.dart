@@ -27,40 +27,81 @@ double? computeWalletTotalUsd({
 /// timing is only interpretable next to how many assets that was out of how
 /// many are held. One priced asset out of forty at 900ms and forty out of forty
 /// at 900ms are very different outcomes and would otherwise be the same number.
-({double? totalUsd, int pricedAssetCount, int assetCount})
+({
+  double? totalUsd,
+  int pricedAssetCount,
+  int assetCount,
+  WalletDayChange? change,
+})
 computeWalletTotalUsdDetailed({
   required Iterable<Coin> coins,
   required CoinsState coinsState,
   required KomodoDefiSdk sdk,
 }) {
+  return summarizeWalletValues(
+    coins.map((coin) {
+      final quote = coinsState.getPriceForAsset(coin.id);
+      return (
+        balance: sdk.balances.lastKnown(coin.id)?.spendable.toDouble(),
+        price: quote?.price?.toDouble(),
+        percent: quote?.change24h?.toDouble(),
+      );
+    }),
+  );
+}
+
+typedef WalletDayChange = ({double amount, double percent});
+
+/// Values today's holdings at both prices. Deposits and withdrawals are
+/// outside this price-only comparison.
+({
+  double? totalUsd,
+  int pricedAssetCount,
+  int assetCount,
+  WalletDayChange? change,
+})
+summarizeWalletValues(
+  Iterable<({double? balance, double? price, double? percent})> positions,
+) {
   var pricedAssetCount = 0;
   var assetCount = 0;
   var total = 0.0;
-
-  for (final coin in coins) {
+  var previous = 0.0;
+  var complete = true;
+  for (final position in positions) {
     assetCount++;
-    final balance = sdk.balances.lastKnown(coin.id)?.spendable.toDouble();
-    final price = coinsState.getPriceForAsset(coin.id)?.price?.toDouble();
-    if (balance == null || price == null) {
+    final (:balance, :price, :percent) = position;
+    if (balance == null ||
+        !balance.isFinite ||
+        balance < 0 ||
+        price == null ||
+        !price.isFinite ||
+        price <= 0) {
+      if (balance != 0) complete = false;
       continue;
     }
     pricedAssetCount++;
-    total += balance * price;
+    final value = balance * price;
+    total += value;
+    if (balance == 0) continue;
+    if (percent == null || !percent.isFinite || percent <= -100) {
+      complete = false;
+    } else {
+      previous += value / (1 + percent / 100);
+    }
   }
-
-  if (pricedAssetCount == 0) {
-    return (totalUsd: null, pricedAssetCount: 0, assetCount: assetCount);
-  }
-
-  final double resolved;
-  if (total > 0.01) {
-    resolved = total;
-  } else {
-    resolved = total != 0 ? 0.01 : 0;
-  }
+  final amount = total - previous;
+  final percent = previous > 0 ? amount / previous * 100 : double.nan;
   return (
-    totalUsd: resolved,
+    totalUsd: pricedAssetCount == 0 || !total.isFinite
+        ? null
+        : total > 0 && total < 0.01
+        ? 0.01
+        : total,
     pricedAssetCount: pricedAssetCount,
     assetCount: assetCount,
+    change: complete && percent.isFinite
+        ? (amount: amount, percent: percent)
+        : null,
   );
 }

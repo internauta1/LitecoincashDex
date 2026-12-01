@@ -2,7 +2,6 @@ import 'package:decimal/decimal.dart';
 import 'package:komodo_defi_sdk/komodo_defi_sdk.dart';
 import 'package:komodo_defi_types/komodo_defi_type_utils.dart';
 import 'package:komodo_defi_types/komodo_defi_types.dart';
-import 'package:rational/rational.dart' show Rational;
 import 'package:web_dex/app_config/app_config.dart';
 import 'package:web_dex/model/coin.dart';
 import 'package:web_dex/model/coin_type.dart';
@@ -348,33 +347,5 @@ extension CoinSupportOps on Iterable<Coin> {
     }
 
     return total;
-  }
-
-  Future<Rational> totalChange24h(KomodoDefiSdk sdk) async {
-    Rational totalChange = Rational.zero;
-    for (final coin in this) {
-      final double usdBalance = coin.lastKnownUsdBalance(sdk) ?? 0.0;
-      final usdBalanceDecimal = Decimal.parse(usdBalance.toString());
-      final change24h =
-          await sdk.marketData.priceChange24h(coin.id) ?? Decimal.zero;
-      totalChange += change24h * usdBalanceDecimal / Decimal.fromInt(100);
-    }
-    return totalChange;
-  }
-
-  Future<Rational> percentageChange24h(KomodoDefiSdk sdk) async {
-    final double totalBalance = totalLastKnownUsdBalance(sdk);
-    final Rational totalBalanceRational = Rational.parse(
-      totalBalance.toString(),
-    );
-    final Rational totalChange = await totalChange24h(sdk);
-
-    // Avoid division by zero or very small balances
-    if (totalBalanceRational <= Rational.fromInt(1, 100)) {
-      return Rational.zero;
-    }
-
-    // Return the percentage change
-    return (totalChange / totalBalanceRational) * Rational.fromInt(100);
   }
 }

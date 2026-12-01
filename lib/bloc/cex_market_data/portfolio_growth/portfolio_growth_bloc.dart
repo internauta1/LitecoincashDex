@@ -81,8 +81,6 @@ class PortfolioGrowthBloc
           percentageIncrease: currentState.percentageIncrease,
           selectedPeriod: event.selectedPeriod,
           totalBalance: currentState.totalBalance,
-          totalChange24h: currentState.totalChange24h,
-          percentageChange24h: currentState.percentageChange24h,
           totalCoins: totalCoins,
           coinsWithKnownBalance: coinsWithKnownBalance,
           coinsWithKnownBalanceAndFiat: coinsWithKnownBalanceAndFiat,
@@ -216,9 +214,6 @@ class PortfolioGrowthBloc
 
     request.check();
     final totalBalance = coins.totalLastKnownUsdBalance(_sdk);
-    final totalChange24h = await coins.totalChange24h(_sdk);
-    request.check();
-    final percentageChange24h = await coins.percentageChange24h(_sdk);
 
     request.check();
     final (totalCoins, coinsWithKnownBalance, coinsWithKnownBalanceAndFiat) =
@@ -229,8 +224,6 @@ class PortfolioGrowthBloc
       percentageIncrease: chart.percentageIncrease,
       selectedPeriod: event.selectedPeriod,
       totalBalance: totalBalance,
-      totalChange24h: totalChange24h.toDouble(),
-      percentageChange24h: percentageChange24h.toDouble(),
       totalCoins: totalCoins,
       coinsWithKnownBalance: coinsWithKnownBalance,
       coinsWithKnownBalanceAndFiat: coinsWithKnownBalanceAndFiat,
@@ -285,9 +278,6 @@ class PortfolioGrowthBloc
     final percentageIncrease = growthChart.percentageIncrease;
     request.check();
     final totalBalance = coins.totalLastKnownUsdBalance(_sdk);
-    final totalChange24h = await coins.totalChange24h(_sdk);
-    request.check();
-    final percentageChange24h = await coins.percentageChange24h(_sdk);
 
     request.check();
     final (totalCoins, coinsWithKnownBalance, coinsWithKnownBalanceAndFiat) =
@@ -298,8 +288,6 @@ class PortfolioGrowthBloc
       percentageIncrease: percentageIncrease,
       selectedPeriod: selectedPeriod,
       totalBalance: totalBalance,
-      totalChange24h: totalChange24h.toDouble(),
-      percentageChange24h: percentageChange24h.toDouble(),
       totalCoins: totalCoins,
       coinsWithKnownBalance: coinsWithKnownBalance,
       coinsWithKnownBalanceAndFiat: coinsWithKnownBalanceAndFiat,
