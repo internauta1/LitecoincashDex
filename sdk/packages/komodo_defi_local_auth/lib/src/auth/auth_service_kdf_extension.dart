@@ -260,6 +260,13 @@ extension KdfExtensions on KdfAuthService {
         ? 'invalidFormat'
         : error is StateError
         ? 'invalidState'
+        : error is TypeError
+        ? 'invalidType'
+        : error is FileSystemException
+        ? 'filesystem'
+        : const {'WindowsException', 'PlatformException', 'GeneralErrorResponse'}
+                .contains(error.runtimeType.toString())
+        ? error.runtimeType.toString()
         : 'other';
     _logger.warning('Session cleanup: phase=$phase category=$category');
     try {

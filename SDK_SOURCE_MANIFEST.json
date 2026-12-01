@@ -4565,7 +4565,7 @@
   },
   {
     "path": "sdk/packages/komodo_defi_local_auth/lib/src/auth/auth_service_kdf_extension.dart",
-    "sha256": "1D9EC85EA9DD7FBF0C36A38650ACC073F5A32163972307AA7B1FBA4B84A4283F"
+    "sha256": "C3A8F8178F63DE89CC32D7D4C71E396EAE3A82F4518BB8655F1B1086CEE0358E"
   },
   {
     "path": "sdk/packages/komodo_defi_local_auth/lib/src/auth/auth_service_operations_extension.dart",
@@ -4589,7 +4589,7 @@
   },
   {
     "path": "sdk/packages/komodo_defi_local_auth/lib/src/auth/storage/secure_storage.dart",
-    "sha256": "DA3527E19C78A819A8BE1F158D3B423970B0CF5298E0D3A0C2D3B34505C15FA9"
+    "sha256": "FBC09492C7A851578F9CAC4FA09E1D6E30A91282569FAE79FC3898A9B6AEB21E"
   },
   {
     "path": "sdk/packages/komodo_defi_local_auth/lib/src/auth/wallet_catalog_lock.dart",
