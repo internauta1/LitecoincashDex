@@ -1266,7 +1266,7 @@ class CoinsRepo {
   ///
   /// Prefer activated assets if available (to limit requests when logged in),
   /// otherwise fall back to all available SDK assets.
-  Future<Map<String, CexPrice>?> fetchCurrentPrices() async {
+  Stream<Map<String, CexPrice>> fetchCurrentPrices() async* {
     // NOTE: key assumption here is that the Komodo Prices API supports most
     // (ideally all) assets being requested, resulting in minimal requests to
     // 3rd party fallback providers. If this assumption does not hold, then we
@@ -1302,55 +1302,47 @@ class CoinsRepo {
       filteredAssets,
     );
 
-    // Process assets with bounded parallelism to avoid overwhelming providers
-    await _fetchAssetPricesInChunks(validAssets);
-
-    return Map<String, CexPrice>.unmodifiable(
-      Map<String, CexPrice>.from(_pricesCache),
-    );
-  }
-
-  /// Processes assets in chunks with bounded parallelism to avoid
-  /// overloading providers.
-  Future<void> _fetchAssetPricesInChunks(
-    List<Asset> assets, {
-    int chunkSize = 12,
-  }) async {
-    if (assets.isEmpty) return;
-    final boundedChunkSize = min(assets.length, chunkSize);
-    final chunks = assets.slices(boundedChunkSize);
-
-    for (final chunk in chunks) {
-      await Future.wait(chunk.map(_fetchAssetPrice), eagerError: false);
-    }
-  }
-
-  /// Fetches price data for a single asset and updates the cache
-  Future<void> _fetchAssetPrice(Asset asset) async {
-    try {
-      // Use maybeFiatPrice to avoid errors for assets not tracked by CEX
-      final fiatPrice = await _kdfSdk.marketData.maybeFiatPrice(asset.id);
-      if (fiatPrice != null) {
-        // Use configSymbol to lookup for backwards compatibility with the old,
-        // string-based price list (and fallback)
-        Decimal? change24h;
-        try {
-          change24h = await _kdfSdk.marketData.priceChange24h(asset.id);
-        } catch (e) {
-          _log.warning('Failed to get 24h change for ${asset.id.id}: $e');
-          // Continue without 24h change data
+    if (validAssets.isEmpty) yield Map.unmodifiable(_pricesCache);
+    for (final chunk in validAssets.slices(12)) {
+      final quotes = await Future.wait(
+        chunk.map((asset) async {
+          try {
+            final price = await _kdfSdk.marketData.maybeFiatPrice(asset.id);
+            if (price == null) return null;
+            final key = asset.id.symbol.configSymbol.toUpperCase();
+            final quote = CexPrice(
+              assetId: asset.id,
+              price: price,
+              change24h: null,
+              lastUpdated: DateTime.now(),
+            );
+            return (key: key, quote: quote);
+          } catch (_) {
+            return null;
+          }
+        }),
+      );
+      for (final row in quotes.nonNulls) {
+        if (!_pricesCache.containsKey(row.key)) {
+          _pricesCache[row.key] = row.quote;
         }
-
-        final symbolKey = asset.id.symbol.configSymbol.toUpperCase();
-        _pricesCache[symbolKey] = CexPrice(
-          assetId: asset.id,
-          price: fiatPrice,
-          lastUpdated: DateTime.now(),
-          change24h: change24h,
-        );
       }
-    } catch (e) {
-      _log.warning('Failed to get price for ${asset.id.id}: $e');
+      yield Map.unmodifiable(_pricesCache);
+      await Future.wait(
+        quotes.nonNulls.map((row) async {
+          try {
+            final change = await _kdfSdk.marketData.priceChange24h(
+              row.quote.assetId,
+            );
+            _pricesCache[row.key] = row.quote.copyWith(
+              change24h: change == null ? null : () => change,
+            );
+          } catch (_) {
+            _pricesCache[row.key] = row.quote;
+          }
+        }),
+      );
+      yield Map.unmodifiable(_pricesCache);
     }
   }
 

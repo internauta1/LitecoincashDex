@@ -68,7 +68,7 @@ void main() {
   }
 
   test(
-    'portfolio failure replaces prior success and recovers on retry',
+    'portfolio refresh reports partial coverage and recovers on retry',
     () async {
       final sdk = _Sdk();
       final active = _Active();
@@ -104,9 +104,7 @@ void main() {
       Future<void> load(bool failing) async {
         unavailable = failing;
         final result = bloc.stream.firstWhere(
-          (s) => failing
-              ? s is AssetOverviewLoadFailure
-              : s is PortfolioAssetsOverviewLoadSuccess,
+          (s) => s is PortfolioAssetsOverviewLoadSuccess,
         );
         bloc.add(
           PortfolioAssetsOverviewLoadRequested(
@@ -118,11 +116,11 @@ void main() {
       }
 
       await load(false);
+      verify(() => profit.getProfitLoss(coin.id, 'USDT', wallet)).called(1);
       await load(true);
-      expect(
-        (bloc.state as AssetOverviewLoadFailure).error,
-        contains('unavailable'),
-      );
+      final partial = bloc.state as PortfolioAssetsOverviewLoadSuccess;
+      expect(partial.selectedAssetIds, [coin.id.id]);
+      expect(partial.requestedAssetCount, 2);
       await load(false);
       expect(
         (bloc.state as PortfolioAssetsOverviewLoadSuccess)
@@ -130,6 +128,20 @@ void main() {
             .value,
         0,
       );
+      when(
+        () => profit.getProfitLoss(coin.id, 'USDT', wallet),
+      ).thenThrow(StateError('synthetic unavailable'));
+      unavailable = true;
+      final failure = bloc.stream.firstWhere(
+        (s) => s is AssetOverviewLoadFailure,
+      );
+      bloc.add(
+        PortfolioAssetsOverviewLoadRequested(
+          coins: [coin, second],
+          walletId: wallet,
+        ),
+      );
+      await failure.timeout(const Duration(seconds: 2));
     },
   );
 

@@ -630,43 +630,41 @@ class CoinsBloc extends Bloc<CoinsEvent, CoinsState> {
     Emitter<CoinsState> emit,
   ) async {
     try {
-      final fetchedPrices = await _coinsRepo.fetchCurrentPrices();
-      if (isClosed || emit.isDone) return;
-      if (fetchedPrices == null) {
-        _log.severe('Coin prices list empty/null');
-        return;
+      await for (final fetchedPrices in _coinsRepo.fetchCurrentPrices()) {
+        if (isClosed || emit.isDone) return;
+        final prices = Map<String, CexPrice>.unmodifiable(
+          Map<String, CexPrice>.from(fetchedPrices),
+        );
+        final didPricesChange = !const MapEquality().equals(
+          state.prices,
+          prices,
+        );
+        if (!didPricesChange) {
+          continue;
+        }
+
+        Map<String, Coin> updateCoinsWithPrices(Map<String, Coin> coins) {
+          final map = coins.map((key, coin) {
+            // Use configSymbol to lookup for backwards compatibility with the old,
+            // string-based price list (and fallback)
+            final price = prices[coin.id.symbol.configSymbol.toUpperCase()];
+            if (price != null) {
+              return MapEntry(key, coin.copyWith(usdPrice: price));
+            }
+            return MapEntry(key, coin);
+          });
+
+          return Map<String, Coin>.unmodifiable(map);
+        }
+
+        emit(
+          state.copyWith(
+            prices: prices,
+            coins: updateCoinsWithPrices(state.coins),
+            walletCoins: updateCoinsWithPrices(state.walletCoins),
+          ),
+        );
       }
-
-      final prices = Map<String, CexPrice>.unmodifiable(
-        Map<String, CexPrice>.from(fetchedPrices),
-      );
-      final didPricesChange = !const MapEquality().equals(state.prices, prices);
-      if (!didPricesChange) {
-        _log.info('Coin prices list unchanged');
-        return;
-      }
-
-      Map<String, Coin> updateCoinsWithPrices(Map<String, Coin> coins) {
-        final map = coins.map((key, coin) {
-          // Use configSymbol to lookup for backwards compatibility with the old,
-          // string-based price list (and fallback)
-          final price = prices[coin.id.symbol.configSymbol.toUpperCase()];
-          if (price != null) {
-            return MapEntry(key, coin.copyWith(usdPrice: price));
-          }
-          return MapEntry(key, coin);
-        });
-
-        return Map<String, Coin>.unmodifiable(map);
-      }
-
-      emit(
-        state.copyWith(
-          prices: prices,
-          coins: updateCoinsWithPrices(state.coins),
-          walletCoins: updateCoinsWithPrices(state.walletCoins),
-        ),
-      );
     } catch (e, s) {
       _log.shout('Error on prices updated', e, s);
     }

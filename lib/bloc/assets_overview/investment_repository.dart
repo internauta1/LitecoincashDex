@@ -1,4 +1,4 @@
-import 'package:logging/logging.dart';
+import 'package:web_dex/bloc/cex_market_data/profit_loss/models/profit_loss.dart';
 import 'package:web_dex/bloc/cex_market_data/profit_loss/models/fiat_value.dart';
 import 'package:web_dex/bloc/cex_market_data/profit_loss/profit_loss_repository.dart';
 import 'package:web_dex/model/coin.dart';
@@ -8,7 +8,6 @@ class InvestmentRepository {
     : _profitLossRepository = profitLossRepository;
 
   final ProfitLossRepository _profitLossRepository;
-  final Logger _log = Logger('InvestmentRepository');
 
   // TODO: Create a balance repository to fetch the current balance for a coin
   // and also calculate its fiat value
@@ -22,41 +21,25 @@ class InvestmentRepository {
     String walletId,
     List<Coin> coins,
   ) async {
-    final fetchCoinProfitFutures = coins.map<Future<FiatValue>>((coin) async {
-      // A partial history cannot establish a complete investment total.
-      try {
-        final profitLoss = await _profitLossRepository.getProfitLoss(
-          coin.id,
-          'USDT',
-          walletId,
-        );
-
-        if (profitLoss.isEmpty) {
-          return FiatValue.usd(0);
-        }
-
-        final purchases = profitLoss.where((item) => item.myBalanceChange > 0);
-        final totalPurchased = FiatValue.usd(
-          purchases.fold(
-            0.0,
-            (sum, item) => sum + (item.myBalanceChange * item.fiatPrice.value),
-          ),
-        );
-
-        return totalPurchased;
-      } catch (_) {
-        _log.warning('Investment history is unavailable');
-        rethrow;
-      }
-    });
-
-    final coinInvestments = await Future.wait(fetchCoinProfitFutures);
-
-    final totalInvestment = coinInvestments.fold(
-      0.0,
-      (sum, item) => sum + item.value,
+    final histories = await Future.wait(
+      coins.map(
+        (coin) =>
+            _profitLossRepository.getProfitLoss(coin.id, 'USDT', walletId),
+      ),
     );
+    return investmentFromHistories(histories);
+  }
 
-    return FiatValue.usd(totalInvestment);
+  static FiatValue investmentFromHistories(
+    Iterable<List<ProfitLoss>> histories,
+  ) {
+    var total = 0.0;
+    for (final history in histories) {
+      for (final row in history) {
+        if (row.myBalanceChange > 0)
+          total += row.myBalanceChange * row.fiatPrice.value;
+      }
+    }
+    return FiatValue.usd(total);
   }
 }

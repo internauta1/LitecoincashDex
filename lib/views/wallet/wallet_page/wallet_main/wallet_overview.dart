@@ -63,6 +63,11 @@ class _WalletOverviewState extends State<WalletOverview> {
                   as PortfolioAssetsOverviewLoadSuccess
             : null;
 
+        final coverage =
+            stateWithData != null &&
+                stateWithData.assetsCount < stateWithData.requestedAssetCount
+            ? ' (${stateWithData.assetsCount}/${stateWithData.requestedAssetCount})'
+            : '';
         final overviewUnavailable =
             portfolioAssetsOverviewBloc.state is AssetOverviewLoadFailure;
 
@@ -176,20 +181,21 @@ class _WalletOverviewState extends State<WalletOverview> {
               height: _desktopCaptionHeight,
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: Text(LocaleKeys.allTimeInvestment.tr()),
+                child: Text(
+                  '${LocaleKeys.allTimeInvestment.tr()}$coverage',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
             ),
-            value: totalBalance != null
-                ? (stateWithData?.totalInvestment.value)
-                : null,
-            valueText: hideBalances && totalBalance != null
+            value: stateWithData?.totalInvestment.value,
+            valueText: hideBalances && stateWithData != null
                 ? '\$$maskedBalanceText'
                 : overviewUnavailable
                 ? 'Unavailable'
                 : null,
             onTap: widget.onPortfolioGrowthPressed,
-            onLongPress:
-                totalBalance != null && stateWithData != null && !hideBalances
+            onLongPress: stateWithData != null && !hideBalances
                 ? () {
                     final formattedValue = NumberFormat.currency(
                       symbol: '\$',
@@ -216,20 +222,21 @@ class _WalletOverviewState extends State<WalletOverview> {
               height: _desktopCaptionHeight,
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: Text(LocaleKeys.allTimeProfit.tr()),
+                child: Text(
+                  '${LocaleKeys.allTimeProfit.tr()}$coverage',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
             ),
-            value: totalBalance != null
-                ? (stateWithData?.profitAmount.value)
-                : null,
-            valueText: hideBalances && totalBalance != null
+            value: stateWithData?.profitAmount.value,
+            valueText: hideBalances && stateWithData != null
                 ? '\$$maskedBalanceText'
                 : overviewUnavailable
                 ? 'Unavailable'
                 : null,
             onTap: widget.onPortfolioProfitLossPressed,
-            onLongPress:
-                totalBalance != null && stateWithData != null && !hideBalances
+            onLongPress: stateWithData != null && !hideBalances
                 ? () {
                     final formattedValue = NumberFormat.currency(
                       symbol: '\$',
@@ -237,8 +244,7 @@ class _WalletOverviewState extends State<WalletOverview> {
                     copyToClipBoard(context, formattedValue);
                   }
                 : null,
-            trendWidget:
-                totalBalance != null && stateWithData != null && !hideBalances
+            trendWidget: stateWithData != null && !hideBalances
                 ? TrendPercentageText(
                     percentage: stateWithData.profitIncreasePercentage,
                     upColor: themeCustom.increaseColor,

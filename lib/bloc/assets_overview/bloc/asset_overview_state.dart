@@ -49,6 +49,7 @@ class AssetOverviewLoadFailure extends AssetOverviewState {
 class PortfolioAssetsOverviewLoadSuccess extends AssetOverviewState {
   const PortfolioAssetsOverviewLoadSuccess({
     required this.selectedAssetIds,
+    required this.requestedAssetCount,
     required this.assetPortionPercentages,
     required this.totalInvestment,
     required this.totalValue,
@@ -63,10 +64,13 @@ class PortfolioAssetsOverviewLoadSuccess extends AssetOverviewState {
   final EntityWithValue profitAmount;
   final double? profitIncreasePercentage;
 
+  final int requestedAssetCount;
+
   int get assetsCount => selectedAssetIds.length;
 
   @override
   List<Object?> get props => [
+    requestedAssetCount,
     selectedAssetIds,
     assetPortionPercentages,
     totalInvestment,

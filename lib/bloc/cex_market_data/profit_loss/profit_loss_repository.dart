@@ -117,7 +117,7 @@ class ProfitLossRepository {
     if (currentUser == null) {
       _log.warning('No current user found when fetching profit/loss');
       methodStopwatch.stop();
-      return <ProfitLoss>[];
+      throw StateError('Transaction history requires an active session');
     }
     _log.fine(
       'Current user fetched in ${userStopwatch.elapsedMilliseconds}ms, '

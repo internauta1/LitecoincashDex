@@ -126,21 +126,28 @@ class AssetOverviewBloc extends Bloc<AssetOverviewEvent, AssetOverviewState> {
         throw StateError('No active coins for portfolio overview');
       }
 
-      final profitLossesFutures = activeCoins.map(
-        (coin) => _profitLossRepository.getProfitLoss(
-          coin.id,
-          'USDT',
-          event.walletId,
-        ),
+      final results = await Future.wait(
+        activeCoins.map((coin) async {
+          try {
+            final history = await _profitLossRepository.getProfitLoss(
+              coin.id,
+              'USDT',
+              event.walletId,
+            );
+            return (asset: coin.id.id, history: history);
+          } catch (_) {
+            return null;
+          }
+        }),
       );
-
-      final profitLosses = await Future.wait(profitLossesFutures);
-
       request.check();
-      final totalInvestment = await _investmentRepository
-          .calculateTotalInvestment(event.walletId, activeCoins);
-
-      request.check();
+      final available = results.nonNulls.toList();
+      if (available.isEmpty)
+        throw StateError('No portfolio histories available');
+      final profitLosses = available.map((row) => row.history).toList();
+      final totalInvestment = InvestmentRepository.investmentFromHistories(
+        profitLosses,
+      );
       final profitAmount = profitLosses.fold(0.0, (sum, item) {
         return sum + (item.lastOrNull?.profitLoss ?? 0.0);
       });
@@ -155,7 +162,8 @@ class AssetOverviewBloc extends Bloc<AssetOverviewEvent, AssetOverviewState> {
 
       emit(
         PortfolioAssetsOverviewLoadSuccess(
-          selectedAssetIds: activeCoins.map((coin) => coin.id.id).toList(),
+          selectedAssetIds: available.map((row) => row.asset).toList(),
+          requestedAssetCount: supportedCoins.length,
           assetPortionPercentages: assetPortionPercentages,
           totalInvestment: totalInvestment,
           totalValue: FiatValue.usd(profitAmount),

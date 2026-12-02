@@ -91,12 +91,25 @@ void main() {
     );
     addTearDown(repo.dispose);
   });
+  test('unit price arrives while the daily change is still pending', () async {
+    final pending = Completer<Decimal?>();
+    when(
+      () => market.priceChange24h(asset.id),
+    ).thenAnswer((_) => pending.future);
+    final stream = StreamIterator(repo.fetchCurrentPrices());
+    addTearDown(stream.cancel);
+    expect(await stream.moveNext(), isTrue);
+    expect(stream.current['ETH']!.price, Decimal.parse('0.0015'));
+    pending.complete(Decimal.one);
+    expect(await stream.moveNext(), isTrue);
+    expect(stream.current['ETH']!.change24h, Decimal.one);
+  });
   for (final selected in [false, true]) {
     test(
       'public unit quote loads without auth or balances (local selection: $selected)',
       () async {
         when(() => selection.current).thenReturn(selected ? {'ETH'} : {});
-        final quotes = await repo.fetchCurrentPrices();
+        final quotes = await repo.fetchCurrentPrices().last;
         expect(quotes!['ETH']!.price, Decimal.parse('0.0015'));
         expect(quotes['ETH']!.change24h, Decimal.one);
         verifyNever(() => sdk.auth);
@@ -108,16 +121,16 @@ void main() {
     'no eligible assets returns an empty snapshot without a zero-sized chunk error',
     () async {
       when(() => policy.filterAllowedAssets(any())).thenReturn([]);
-      expect(await repo.fetchCurrentPrices(), isEmpty);
+      expect(await repo.fetchCurrentPrices().last, isEmpty);
       verifyNever(() => market.maybeFiatPrice(asset.id));
     },
   );
   test(
     'unavailable price is not fabricated as zero; earlier valid quote is retained',
     () async {
-      final first = await repo.fetchCurrentPrices();
+      final first = await repo.fetchCurrentPrices().last;
       when(() => market.maybeFiatPrice(asset.id)).thenAnswer((_) async => null);
-      final next = await repo.fetchCurrentPrices();
+      final next = await repo.fetchCurrentPrices().last;
       expect(first!['ETH']!.price, Decimal.parse('0.0015'));
       expect(next!['ETH']!.price, Decimal.parse('0.0015'));
     },
@@ -158,7 +171,7 @@ void main() {
       when(() => quoteRepo.getKnownCoinsMap()).thenReturn({'LCC': coin});
       when(
         () => quoteRepo.fetchCurrentPrices(),
-      ).thenAnswer((_) async => {'LCC': coin.usdPrice!});
+      ).thenAnswer((_) => Stream.value({'LCC': coin.usdPrice!}));
       final bloc = CoinsBloc(sdk, quoteRepo, policy);
       final published = bloc.stream.firstWhere(
         (s) => s.getPriceForAsset(coin.id)?.price == Decimal.parse('0.0015'),
