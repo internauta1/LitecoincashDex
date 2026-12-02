@@ -18,16 +18,14 @@ class OrderbookModel {
 
   Coin? _base;
   Coin? get base => _base;
-  set base(Coin? value) {
-    _base = value;
-    _updateListener();
-  }
-
   Coin? _rel;
   Coin? get rel => _rel;
-  set rel(Coin? value) {
-    _rel = value;
-    _updateListener();
+
+  void setPair(Coin? base, Coin? rel) {
+    final changed = _base?.abbr != base?.abbr || _rel?.abbr != rel?.abbr;
+    _base = base;
+    _rel = rel;
+    if (changed) _updateListener();
   }
 
   StreamSubscription? _orderbookListener;
@@ -50,13 +48,16 @@ class OrderbookModel {
   }
 
   void reload() {
-    _updateListener();
+    if (isComplete) orderBookRepository.refresh(base!.abbr, rel!.abbr);
   }
 
   void _updateListener() {
     _orderbookListener?.cancel();
-    response = null;
-    if (base == null || rel == null) return;
+    if (!isComplete) {
+      response = null;
+      return;
+    }
+    response = orderBookRepository.getInitialData(base!.abbr, rel!.abbr);
 
     final stream = orderBookRepository.getOrderbookStream(
       base!.abbr,

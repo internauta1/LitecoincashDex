@@ -60,8 +60,7 @@ class _OrderbookViewState extends State<OrderbookView> {
 
   @override
   void didUpdateWidget(covariant OrderbookView oldWidget) {
-    if (widget.base != oldWidget.base) _model.base = widget.base;
-    if (widget.rel != oldWidget.rel) _model.rel = widget.rel;
+    _model.setPair(widget.base, widget.rel);
 
     super.didUpdateWidget(oldWidget);
   }
@@ -71,10 +70,10 @@ class _OrderbookViewState extends State<OrderbookView> {
     return StreamBuilder<OrderbookResult?>(
       initialData: _model.response,
       stream: _model.outResponse,
-      builder: (context, snapshot) {
+      builder: (context, _) {
         if (!_model.isComplete) return const SizedBox.shrink();
 
-        final OrderbookResult? result = snapshot.data;
+        final OrderbookResult? result = _model.response;
 
         if (result == null) {
           return const Center(child: UiSpinner());

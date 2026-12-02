@@ -11,6 +11,7 @@ import 'package:web_dex/bloc/coins_bloc/coins_repo.dart';
 import 'package:web_dex/blocs/orderbook_bloc.dart';
 import 'package:web_dex/blocs/trading_entities_bloc.dart';
 import 'package:web_dex/model/my_orders/my_order.dart';
+import 'package:web_dex/model/orderbook_model.dart';
 import 'package:web_dex/model/orderbook/order.dart';
 import 'package:web_dex/views/dex/orderbook/orderbook_table_item.dart';
 import 'package:web_dex/views/dex/orderbook/orderbook_view.dart';
@@ -34,6 +35,35 @@ Order _order(OrderDirection side, {String? id = ownUuid}) => Order(
 );
 
 void main() {
+  test(
+    'same pair retains snapshot across price updates and switches atomically',
+    () {
+      final books = _Orderbook();
+      const snapshot = OrderbookResult();
+      when(() => books.getInitialData('LCC', 'BCH')).thenReturn(snapshot);
+      when(
+        () => books.getOrderbookStream(any(), any()),
+      ).thenAnswer((_) => const Stream.empty());
+      final model = OrderbookModel(
+        base: setCoin(coinAbbr: 'LCC'),
+        rel: setCoin(coinAbbr: 'BCH'),
+        orderBookRepository: books,
+      );
+      addTearDown(model.dispose);
+      expect(model.response, same(snapshot));
+      model.setPair(
+        setCoin(coinAbbr: 'LCC', usdPrice: 2),
+        setCoin(coinAbbr: 'BCH', usdPrice: 200),
+      );
+      expect(model.response, same(snapshot));
+      verify(() => books.getOrderbookStream('LCC', 'BCH')).called(1);
+      model.setPair(setCoin(coinAbbr: 'LTC'), setCoin(coinAbbr: 'VAL'));
+      expect(model.response, isNull);
+      verifyNever(() => books.getOrderbookStream('LTC', 'BCH'));
+      verify(() => books.getOrderbookStream('LTC', 'VAL')).called(1);
+    },
+  );
+
   for (final mode in ThemeMode.values.where((m) => m != ThemeMode.system)) {
     for (final side in OrderDirection.values) {
       testWidgets(

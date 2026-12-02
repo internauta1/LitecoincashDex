@@ -64,6 +64,11 @@ class OrderbookBloc implements BlocBase {
     final String pair = '$base/$rel';
     final OrderbookSubscription? subscription = _subscriptions[pair];
 
+    final updated = subscription?.lastUpdateAt;
+    if (updated == null ||
+        DateTime.now().difference(updated) >= _streamStaleTimeout) {
+      return null;
+    }
     return subscription?.initialData;
   }
 
@@ -73,6 +78,9 @@ class OrderbookBloc implements BlocBase {
     final OrderbookSubscription? subscription = _subscriptions[pair];
 
     if (subscription != null) {
+      if (getInitialData(base, rel)?.response == null) {
+        _track(_fetchOrderbook(pair));
+      }
       return subscription.stream;
     } else {
       final controller = StreamController<OrderbookResult?>.broadcast();
@@ -120,9 +128,14 @@ class OrderbookBloc implements BlocBase {
     }
 
     for (final pair in pairsWithoutListeners) {
-      await _removeSubscription(pair);
+      if (_subscriptions[pair]?.controller.hasListener == false) {
+        await _removeSubscription(pair);
+      }
     }
   }
+
+  void refresh(String base, String rel) =>
+      _track(_fetchOrderbook('$base/$rel'));
 
   Future<void> _removeSubscription(String pair) async {
     final subscription = _subscriptions.remove(pair);
@@ -215,7 +228,8 @@ class OrderbookBloc implements BlocBase {
   Future<void> _fetchOrderbook(String pair) async {
     if (_disposed) return;
     final OrderbookSubscription? subscription = _subscriptions[pair];
-    if (subscription == null) return;
+    if (subscription == null || subscription.fetching) return;
+    subscription.fetching = true;
 
     final List<String> coins = pair.split('/');
 
@@ -240,6 +254,8 @@ class OrderbookBloc implements BlocBase {
       final result = OrderbookResult(error: 'Unexpected error for pair $pair');
       subscription.initialData = result;
       subscription.sink.add(result);
+    } finally {
+      subscription.fetching = false;
     }
   }
 
@@ -302,6 +318,7 @@ class OrderbookSubscription {
   StreamSubscription<OrderbookEvent>? streamSubscription;
   DateTime? lastUpdateAt;
   bool streamInitializing = false;
+  bool fetching = false;
 }
 
 class OrderbookResult {
