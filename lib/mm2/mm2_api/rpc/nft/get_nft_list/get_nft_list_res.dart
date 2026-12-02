@@ -6,7 +6,8 @@ class GetNftListResponse {
 
   static GetNftListResponse fromJson(Map<String, dynamic> json) {
     return GetNftListResponse(
-        result: GetNftListResponseResult.fromJson(json['result']));
+      result: GetNftListResponseResult.fromJson(json['result']),
+    );
   }
 }
 
@@ -14,9 +15,13 @@ class GetNftListResponseResult {
   const GetNftListResponseResult({required this.nfts});
   static GetNftListResponseResult fromJson(Map<String, dynamic> json) {
     final dynamic nftsJson = json['nfts'];
-    final List<dynamic> nftList = nftsJson is List<dynamic> ? nftsJson : [];
+    if (nftsJson is! List) {
+      throw const FormatException('Missing or invalid NFT collection');
+    }
+    final nftList = nftsJson;
     return GetNftListResponseResult(
-        nfts: nftList.map(NftToken.fromJson).toList());
+      nfts: nftList.map(NftToken.fromJson).toList(),
+    );
   }
 
   final List<NftToken> nfts;

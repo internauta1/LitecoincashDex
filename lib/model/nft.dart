@@ -59,14 +59,14 @@ class NftToken {
       contractType: NftContractType.fromApiResponse(json['contract_type']),
       collectionName: json['name'],
       symbol: json['symbol'],
-      metaData: json['metadata'] != null
-          ? NftMetaData.fromJson(jsonDecode(json['metadata']))
-          : null,
+      metaData: NftMetaData.tryParse(json['metadata']),
       lastTokenUriSync: json['last_token_uri_sync'],
       lastMetadataSync: json['last_metadata_sync'],
       minterAddress: json['minter_address'],
       possibleSpam: json['possible_spam'] ?? false,
-      uriMeta: NftUriMeta.fromJson(json['uri_meta']),
+      uriMeta: NftUriMeta.fromJson(
+        json['uri_meta'] is Map<String, dynamic> ? json['uri_meta'] : const {},
+      ),
       tokenUri: json['token_uri'],
     );
   }
@@ -110,14 +110,24 @@ class NftUriMeta {
 
   static NftUriMeta fromJson(Map<String, dynamic> json) {
     return NftUriMeta(
-      animationUrl: json['animation_url'],
+      animationUrl: json['animation_url'] is String
+          ? json['animation_url'] as String
+          : null,
       attributes: json['attributes'],
-      description: json['description'],
-      image: json['image'],
-      imageUrl: json['image_url'],
-      tokenName: json['name'],
-      imageDetails: json['image_details'],
-      externalUrl: json['external_url'],
+      description: json['description'] is String
+          ? json['description'] as String
+          : null,
+      image: json['image'] is String ? json['image'] as String : null,
+      imageUrl: json['image_url'] is String
+          ? json['image_url'] as String
+          : null,
+      tokenName: json['name'] is String ? json['name'] as String : null,
+      imageDetails: json['image_details'] is Map<String, dynamic>
+          ? json['image_details']
+          : null,
+      externalUrl: json['external_url'] is String
+          ? json['external_url'] as String
+          : null,
     );
   }
 
@@ -141,11 +151,25 @@ class NftMetaData {
   final String? image;
   final String? description;
 
+  static NftMetaData? tryParse(Object? input) {
+    Object? decoded = input;
+    if (input is String) {
+      try {
+        decoded = jsonDecode(input);
+      } on FormatException {
+        return null;
+      }
+    }
+    return decoded is Map<String, dynamic> ? fromJson(decoded) : null;
+  }
+
   static NftMetaData fromJson(Map<String, dynamic> json) {
     return NftMetaData(
-      name: json['name'],
-      image: json['image'],
-      description: json['description'],
+      name: json['name'] is String ? json['name'] as String : null,
+      image: json['image'] is String ? json['image'] as String : null,
+      description: json['description'] is String
+          ? json['description'] as String
+          : null,
     );
   }
 }

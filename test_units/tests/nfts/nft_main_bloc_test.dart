@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:web_dex/services/nft_provider_availability.dart';
+import 'package:web_dex/mm2/mm2_api/rpc/nft/get_nft_list/get_nft_list_res.dart';
 
 import '../../helpers/runtime_auth_fixture.dart';
 
@@ -191,6 +193,40 @@ void testNftMainBloc() {
       },
     );
 
+    test(
+      'optional NFT metadata accepts objects and JSON and tolerates bad fields',
+      () {
+        expect(NftMetaData.tryParse('not json'), isNull);
+        expect(
+          NftMetaData.tryParse({'name': 'Wallet NFT'})?.name,
+          'Wallet NFT',
+        );
+        expect(
+          NftMetaData.tryParse('{"name":"Wallet NFT"}')?.name,
+          'Wallet NFT',
+        );
+        expect(NftMetaData.tryParse({'name': 7})?.name, isNull);
+      },
+    );
+    test('missing collections are not empty inventories', () {
+      expect(
+        () => GetNftListResponseResult.fromJson({}),
+        throwsFormatException,
+      );
+      expect(GetNftListResponseResult.fromJson({'nfts': []}).nfts, isEmpty);
+    });
+    test('provider disabled reaches the UI as a typed error', () async {
+      repo.activatedChains = [NftBlockchains.eth];
+      repo.updateErrorToThrow = const NftProviderUnavailable(
+        NftProviderFailure.disabled,
+      );
+      final result = await runUpdate();
+      expect(
+        result.chainErrors[NftBlockchains.eth],
+        same(repo.updateErrorToThrow),
+      );
+      expect(result.nftCount[NftBlockchains.eth], isNull);
+    });
     test('a fetch failure is scoped to its chain, not the page', () async {
       repo.activatedChains = [NftBlockchains.eth];
       repo.errorToThrow = ApiError(message: 'boom');

@@ -13,6 +13,8 @@ import 'package:web_dex/mm2/mm2_api/rpc/base.dart';
 import 'package:web_dex/model/nft.dart';
 import 'package:web_dex/model/text_error.dart';
 
+import 'package:web_dex/services/nft_provider_availability.dart';
+
 part 'nft_main_event.dart';
 part 'nft_main_state.dart';
 
@@ -441,20 +443,26 @@ class NftMainBloc extends Bloc<NftMainEvent, NftMainState> {
             },
             shouldRetry: (error) =>
                 error is! WalletChangedDisconnectException &&
-                error is! ActivationPolicyException,
+                error is! ActivationPolicyException &&
+                error is! NftProviderUnavailable &&
+                error is! AuthSessionChangedException,
             maxAttempts: 3,
             backoffStrategy: ExponentialBackoff(
               initialDelay: const Duration(seconds: 1),
             ),
           );
-        } catch (e, s) {
+        } catch (e) {
           // A failed refresh cannot certify that an empty cache is up to date.
           // Keep failure scoped to this chain instead of showing "No NFTs".
           if (e is WalletChangedDisconnectException ||
               e is ActivationPolicyException) {
             rethrow;
           }
-          _log.severe('Error updating NFTs for chain $chain', e, s);
+          if (e is AuthSessionChangedException) rethrow;
+          if (e is NftProviderUnavailable) {
+            return MapEntry(chain, (const <NftToken>[], e));
+          }
+          _log.warning('NFT synchronization failed for ${chain.name}');
           return MapEntry(chain, (
             const <NftToken>[],
             TextError(error: 'NFT service is unavailable. Try again later.'),

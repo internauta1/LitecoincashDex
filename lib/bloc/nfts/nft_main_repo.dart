@@ -119,11 +119,14 @@ class NftsRepo {
     try {
       final response = GetNftListResponse.fromJson(json);
       final nfts = response.result.nfts;
-      final coins = _coinsRepo.getKnownCoins();
-      for (final NftToken nft in nfts) {
-        final coin = coins.firstWhere((c) => c.type == nft.coinType);
-        final parentCoin = coin.parentCoin ?? coin;
-        nft.parentCoin = parentCoin;
+      for (final nft in nfts) {
+        if (!activatedChains.contains(nft.chain)) {
+          throw const FormatException('Unexpected NFT chain');
+        }
+        final parent = _coinsRepo.getCoin(nft.chain.coinAbbr());
+        if (parent == null)
+          throw StateError('NFT platform coin is unavailable');
+        nft.parentCoin = parent;
       }
       return response.result.nfts;
     } on StateError catch (e) {

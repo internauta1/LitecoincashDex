@@ -10,7 +10,16 @@ class NftProviderUnavailable extends BaseError {
   const NftProviderUnavailable(this.reason);
   final NftProviderFailure reason;
   @override
-  String get message => 'NFT service is unavailable. Try again later.';
+  String get message => switch (reason) {
+    NftProviderFailure.disabled =>
+      'The NFT provider has temporarily disabled its index. Try again later.',
+    NftProviderFailure.timeout =>
+      'The NFT provider timed out. Retry to check again.',
+    NftProviderFailure.invalidResponse =>
+      'The NFT provider returned an unreadable collection. Retry to check again.',
+    NftProviderFailure.unavailable =>
+      'The NFT provider could not be reached. Retry to check again.',
+  };
   @override
   String toString() => 'NftProviderUnavailable(${reason.name})';
 }
@@ -34,20 +43,17 @@ class NftProviderAvailability implements NftProviderStatus {
   final DateTime Function() _clock;
   final Duration deadline;
   final _pending = <NftBlockchains, Future<void>>{};
-  final _checked =
-      <NftBlockchains, ({DateTime at, NftProviderUnavailable? error})>{};
+  final _checked = <NftBlockchains, DateTime>{};
 
   @override
   Future<void> ensureAvailable(NftBlockchains chain) {
     final cached = _checked[chain];
-    final age = cached == null ? null : _clock().difference(cached.at);
+    final age = cached == null ? null : _clock().difference(cached);
     if (cached != null &&
         age != null &&
         !age.isNegative &&
         age < const Duration(seconds: 30)) {
-      return cached.error == null
-          ? Future.value()
-          : Future.error(cached.error!);
+      return Future.value();
     }
     return _pending[chain] ??= _check(chain).whenComplete(() {
       _pending.remove(chain);
@@ -68,8 +74,11 @@ class NftProviderAvailability implements NftProviderStatus {
     } finally {
       client.close();
     }
-    _checked[chain] = (at: _clock(), error: failure);
-    if (failure != null) throw failure;
+    if (failure != null) {
+      _checked.remove(chain);
+      throw failure;
+    }
+    _checked[chain] = _clock();
   }
 
   Future<void> _request(http.Client client, NftBlockchains chain) async {
@@ -107,7 +116,11 @@ class NftProviderAvailability implements NftProviderStatus {
     }
     if (data is! Map || data['error'] != null || data['result'] is! List) {
       final disabled =
-          data is Map && data['message'] == 'NFT feature termporary disabled.';
+          data is Map &&
+          const {
+            'NFT feature termporary disabled.',
+            'NFT feature temporarily disabled.',
+          }.contains(data['message']);
       throw NftProviderUnavailable(
         disabled
             ? NftProviderFailure.disabled

@@ -75,6 +75,25 @@ void main() {
       expect(calls, 3);
     },
   );
+  test('retry probes again immediately after a disabled response', () async {
+    var calls = 0;
+    final provider = NftProviderAvailability(
+      clientFactory: () => MockClient(
+        (_) async => http.Response(
+          ++calls == 1
+              ? '{"message":"NFT feature termporary disabled."}'
+              : '{"result":[]}',
+          200,
+        ),
+      ),
+    );
+    await expectLater(
+      provider.ensureAvailable(NftBlockchains.eth),
+      throwsA(isA<NftProviderUnavailable>()),
+    );
+    await provider.ensureAvailable(NftBlockchains.eth);
+    expect(calls, 2);
+  });
   for (final chain in [
     NftBlockchains.eth,
     NftBlockchains.bsc,
