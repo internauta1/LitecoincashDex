@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'token_swap_guard.dart';
 import 'package:komodo_defi_framework/komodo_defi_framework.dart';
 import 'network_operations.dart';
 import 'market_address.dart';
@@ -214,9 +215,12 @@ class ParallelMarketOperations implements IKdfOperations {
     }
   }
 
+  final _tokenSwapGuard = TokenSwapGuard();
+
   @override
   Future<Map<String, dynamic>> mm2Rpc(Map<String, dynamic> request) async {
     if (_disposed) throw StateError('Network sessions closed');
+    _tokenSwapGuard.check(request);
     final method = request['method'];
     if (trades.contains(method)) {
       final permitted =
@@ -333,6 +337,7 @@ class ParallelMarketOperations implements IKdfOperations {
       return result;
     if (result == KdfStartupResult.alreadyRunning) return result;
     _secondaryReady = false;
+    _tokenSwapGuard.configure(params['coins']);
     configureMarketAddresses(params['coins']);
     _tokenPlatforms.clear();
     _nativePlatforms.clear();

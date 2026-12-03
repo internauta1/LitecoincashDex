@@ -1,4 +1,5 @@
 import 'package:web_dex/services/dex_network/network_session.dart';
+import 'package:web_dex/services/dex_network/token_swap_guard.dart';
 import 'dart:async';
 
 import 'package:bloc_concurrency/bloc_concurrency.dart';
@@ -252,6 +253,11 @@ class TakerBloc extends Bloc<TakerEvent, TakerState> {
     }
 
     final buyCoin = _coinsRepo.getCoin(selectedOrder.coin);
+    if (sellCoin.protocolType == 'ERC20' || buyCoin?.protocolType == 'ERC20') {
+      emit(state.copyWith(inProgress: () => false));
+      add(TakerAddError(DexFormError(error: TokenSwapGuard.message)));
+      return;
+    }
     if (sellCoin.walletOnly || buyCoin == null || buyCoin.walletOnly) {
       _log.warning('Blocked wallet-only asset at swap submission');
       emit(state.copyWith(inProgress: () => false));

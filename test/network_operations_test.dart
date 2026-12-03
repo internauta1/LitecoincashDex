@@ -10,6 +10,16 @@ class _Backend extends Mock implements IKdfOperations {}
 void main() {
   late _Backend komodo, gleec;
   late NetworkOperations router;
+  final config = {
+    'coins': [
+      for (final ticker in ['LTC', 'LCC'])
+        {
+          'coin': ticker,
+          'protocol': {'type': 'UTXO'},
+        },
+    ],
+  };
+  const pair = {'base': 'LTC', 'rel': 'LCC'};
   setUp(() {
     komodo = _Backend();
     gleec = _Backend();
@@ -32,10 +42,12 @@ void main() {
   test(
     '8762 is default; financial methods go only to the active backend',
     () async {
-      await router.mm2Rpc({'method': 'setprice'});
-      verify(() => komodo.mm2Rpc({'method': 'setprice'})).called(1);
+      await router.kdfMain(config);
+      await router.mm2Rpc({'method': 'setprice', ...pair});
+      verify(() => komodo.mm2Rpc({'method': 'setprice', ...pair})).called(1);
       verifyNever(() => gleec.mm2Rpc(any()));
       await router.select(DexNetwork.gleec, signedIn: () async => false);
+      await router.kdfMain(config);
       for (final method in [
         'trade_preimage',
         'enable',
@@ -43,8 +55,8 @@ void main() {
         'sell',
         'buy',
       ]) {
-        await router.mm2Rpc({'method': method});
-        verify(() => gleec.mm2Rpc({'method': method})).called(1);
+        await router.mm2Rpc({'method': method, ...pair});
+        verify(() => gleec.mm2Rpc({'method': method, ...pair})).called(1);
       }
     },
   );
@@ -52,8 +64,12 @@ void main() {
     '6133 copied wallet management cannot change the encrypted copy',
     () async {
       await router.select(DexNetwork.gleec, signedIn: () async => false);
+      await router.kdfMain(config);
       for (final method in ['delete_wallet', 'change_mnemonic_password']) {
-        await expectLater(router.mm2Rpc({'method': method}), throwsStateError);
+        await expectLater(
+          router.mm2Rpc({'method': method, ...pair}),
+          throwsStateError,
+        );
       }
       verifyNever(() => gleec.mm2Rpc(any()));
     },
@@ -69,7 +85,8 @@ void main() {
   test('in-flight submission blocks switch before any shutdown', () async {
     final pending = Completer<Map<String, dynamic>>();
     when(() => komodo.mm2Rpc(any())).thenAnswer((_) => pending.future);
-    final request = router.mm2Rpc({'method': 'setprice'});
+    await router.kdfMain(config);
+    final request = router.mm2Rpc({'method': 'setprice', ...pair});
     await expectLater(
       router.select(DexNetwork.gleec, signedIn: () async => false),
       throwsStateError,

@@ -158,6 +158,34 @@ void main() {
         ),
         throwsStateError,
       );
+      for (final tokenPair in [('TOKEN', 'ETH'), ('ETH', 'TOKEN')]) {
+        for (final method in ['setprice', 'sell']) {
+          await expectLater(
+            ui.submitReviewed(
+              ui.generation,
+              () => sessions.mm2Rpc({
+                'method': method,
+                'base': tokenPair.$1,
+                'rel': tokenPair.$2,
+              }),
+              method: method,
+            ),
+            throwsA(
+              isA<StateError>().having(
+                (e) => e.message,
+                'reason',
+                contains('EVM token'),
+              ),
+            ),
+          );
+        }
+      }
+      final quote = await sessions.mm2Rpc({
+        'method': 'trade_preimage',
+        'base': 'ETH',
+        'rel': 'TOKEN',
+      });
+      expect(quote['engine'], net == DexNetwork.komodo ? 'first' : 'second');
       for (final lcc in ['LCC', 'LCC-segwit']) {
         for (final pair in [
           ('DASH', lcc),
@@ -165,7 +193,6 @@ void main() {
           ('DGB', lcc),
           (lcc, 'DGB'),
           ('DGB', 'BTC'),
-          ('ETH', 'TOKEN'),
         ]) {
           for (final method in ['setprice', 'sell', 'trade_preimage']) {
             final result = await ui.submitReviewed(

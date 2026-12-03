@@ -1,3 +1,4 @@
+import 'token_swap_guard.dart';
 import 'package:komodo_defi_framework/komodo_defi_framework.dart';
 
 class SecondaryMarketUnavailable implements Exception {
@@ -47,15 +48,19 @@ class NetworkOperations implements IKdfOperations {
       }
       if (await _active.isRunning())
         throw StateError('Previous network is still running');
+      _tokenSwapGuard.configure(null);
       network = target;
     } finally {
       _changing = false;
     }
   }
 
+  final _tokenSwapGuard = TokenSwapGuard();
+
   @override
   Future<Map<String, dynamic>> mm2Rpc(Map<String, dynamic> request) async {
     _guard();
+    _tokenSwapGuard.check(request);
     if (network == DexNetwork.gleec &&
         request['method'] == 'start_simple_market_maker_bot') {
       throw StateError(
@@ -110,7 +115,10 @@ class NetworkOperations implements IKdfOperations {
     _starting = true;
     try {
       final result = await _active.kdfMain(params, logLevel: logLevel);
-      if (result == KdfStartupResult.ok) await afterStart?.call(network);
+      if (result == KdfStartupResult.ok) {
+        _tokenSwapGuard.configure(params['coins']);
+        await afterStart?.call(network);
+      }
       return result;
     } finally {
       _starting = false;

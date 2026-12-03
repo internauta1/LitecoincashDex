@@ -1,4 +1,5 @@
 import 'package:web_dex/services/dex_network/network_session.dart';
+import 'package:web_dex/services/dex_network/token_swap_guard.dart';
 import 'package:web_dex/bloc/app_shutdown.dart';
 import 'dart:async';
 
@@ -401,6 +402,10 @@ class MakerFormBloc implements BlocBase {
   }
 
   Future<bool> _validateFormFields() async {
+    if (sellCoin?.protocolType == 'ERC20' || buyCoin?.protocolType == 'ERC20') {
+      _setFormErrors([DexFormError(error: TokenSwapGuard.message)]);
+      return false;
+    }
     final DexFormError? sellItemError = await _validateSellFields();
     if (sellItemError != null) {
       _setFormErrors([sellItemError]);
@@ -578,6 +583,9 @@ class MakerFormBloc implements BlocBase {
   Future<TextError?> makeOrder(int reviewedGeneration) async {
     if (!DexNetworkSession.instance.canSubmit(reviewedGeneration))
       return TextError(error: LocaleKeys.dexUnableToStartSwap.tr());
+    if (sellCoin?.protocolType == 'ERC20' || buyCoin?.protocolType == 'ERC20') {
+      return TextError(error: TokenSwapGuard.message);
+    }
     if ((sellCoin?.walletOnly ?? true) || (buyCoin?.walletOnly ?? true)) {
       return TextError(error: LocaleKeys.dexUnableToStartSwap.tr());
     }
