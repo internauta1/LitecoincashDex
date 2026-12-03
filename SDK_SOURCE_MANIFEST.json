@@ -4589,7 +4589,7 @@
   },
   {
     "path": "sdk/packages/komodo_defi_local_auth/lib/src/auth/storage/secure_storage.dart",
-    "sha256": "FBC09492C7A851578F9CAC4FA09E1D6E30A91282569FAE79FC3898A9B6AEB21E"
+    "sha256": "FE88732B4B8E0FDE042A27BEA5ABA704E88E3A172D546FDC0C23D8DBB8B5D8E0"
   },
   {
     "path": "sdk/packages/komodo_defi_local_auth/lib/src/auth/wallet_catalog_lock.dart",

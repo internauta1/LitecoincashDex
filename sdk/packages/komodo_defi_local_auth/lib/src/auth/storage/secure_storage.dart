@@ -1,5 +1,7 @@
 // lib/src/auth/secure_storage.dart
 
+import 'dart:io' show FileSystemException;
+
 import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform, kIsWeb, visibleForTesting;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:komodo_defi_local_auth/src/auth/wallet_catalog_lock.dart';
@@ -61,7 +63,24 @@ class SecureLocalStorage {
 
   /// Get user data
   Future<KdfUser?> getUser(String walletName) =>
-      _withWindowsStorageLock(() => _readUser(walletName));
+      _withWindowsStorageLock(() async {
+        if (kIsWeb || defaultTargetPlatform != TargetPlatform.windows) {
+          return _readUser(walletName);
+        }
+        // A short Windows sharing violation can occur outside the SDK lock.
+        // Retry only the read. Persistent failures reach normal auth cleanup.
+        const delays = [75, 150, 300];
+        for (var attempt = 0; ; attempt++) {
+          try {
+            return await _readUser(walletName);
+          } on FileSystemException catch (error) {
+            if (error.osError?.errorCode != 32 || attempt == delays.length) {
+              rethrow;
+            }
+            await Future<void>.delayed(Duration(milliseconds: delays[attempt]));
+          }
+        }
+      });
 
   // The Windows backend stores multiple keys in a single encrypted file.
   Future<T> _withWindowsStorageLock<T>(Future<T> Function() body) =>
