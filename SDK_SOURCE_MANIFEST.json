@@ -4565,7 +4565,7 @@
   },
   {
     "path": "sdk/packages/komodo_defi_local_auth/lib/src/auth/auth_service_kdf_extension.dart",
-    "sha256": "C3A8F8178F63DE89CC32D7D4C71E396EAE3A82F4518BB8655F1B1086CEE0358E"
+    "sha256": "C75F615836AB4AFE02749F9C5FA1798835ABE5020FAF1DC6F5C34FC7AB0AE190"
   },
   {
     "path": "sdk/packages/komodo_defi_local_auth/lib/src/auth/auth_service_operations_extension.dart",

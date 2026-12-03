@@ -11,22 +11,32 @@ extension KdfExtensions on KdfAuthService {
   }
 
   Future<KdfUser?> _getActiveUser() async {
-    if (!await _kdfFramework.isRunning()) {
-      return null;
+    var phase = 'engineStatus';
+    try {
+      if (!await _kdfFramework.isRunning()) {
+        return null;
+      }
+
+      phase = 'walletSelection';
+      final activeWallet = (await _runStartupSensitiveRpc(
+        phase: 'active wallet read',
+        operation: () => _client.rpc.wallet.getWalletNames(),
+      )).activatedWallet;
+      if (activeWallet == null) {
+        return null;
+      }
+
+      phase = 'storedUserRead';
+      final user = await _secureStorage.getUser(activeWallet);
+      if (user == null) return null;
+
+      phase = 'identityVerification';
+      return await _ensureAuthenticatedWalletIdentity(user);
+    } on FileSystemException catch (error) {
+      // Only a fixed phase and numeric OS code may enter diagnostics.
+      _logger.warning('Active user I/O: phase=$phase osCode=${error.osError?.errorCode ?? -1}');
+      rethrow;
     }
-
-    final activeWallet = (await _runStartupSensitiveRpc(
-      phase: 'active wallet read',
-      operation: () => _client.rpc.wallet.getWalletNames(),
-    )).activatedWallet;
-    if (activeWallet == null) {
-      return null;
-    }
-
-    final user = await _secureStorage.getUser(activeWallet);
-    if (user == null) return null;
-
-    return _ensureAuthenticatedWalletIdentity(user);
   }
 
   Future<KdfUser> _ensureAuthenticatedWalletIdentity(
