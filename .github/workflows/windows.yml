@@ -8,7 +8,12 @@ on:
   workflow_dispatch:
     inputs:
       kdf_url:
-        description: Approved project KDF URL or exact pinned official upstream ZIP (optional build artifact)
+        description: Approved project release URL for the corrected 8762 executable
+        required: false
+        type: string
+
+      gleec_kdf_url:
+        description: Approved project release URL for the corrected 6133 executable
         required: false
         type: string
 
@@ -56,7 +61,7 @@ jobs:
           --dart-define=GEO_BLOCK=enabled --dart-define=LCC_TEST_WRONG_CONFIG=true
 
   build_candidate:
-    if: github.event_name == 'workflow_dispatch' && inputs.kdf_url != ''
+    if: github.event_name == 'workflow_dispatch' && inputs.kdf_url != '' && inputs.gleec_kdf_url != ''
     needs: verify
     runs-on: windows-2022
     timeout-minutes: 60
@@ -73,8 +78,9 @@ jobs:
           channel: stable
       - name: Build only (never launches wallet/KDF or creates a release)
         env:
+          LCC_APPROVED_GLEEC_KDF_URL: ${{ inputs.gleec_kdf_url }}
           LCC_APPROVED_KDF_URL: ${{ inputs.kdf_url }}
-        run: ./tool/windows/build.ps1 -Mode Production -KdfUrl $env:LCC_APPROVED_KDF_URL
+        run: ./tool/windows/build.ps1 -Mode Production -KdfUrl $env:LCC_APPROVED_KDF_URL -GleecKdfUrl $env:LCC_APPROVED_GLEEC_KDF_URL
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: LitecoinCashDEXNext-windows-candidate

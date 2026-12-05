@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:web_dex/services/dex_network/network_session.dart';
 import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
@@ -32,6 +33,11 @@ class _SimulatedWallet {
 }
 
 void main() {
+  setUp(() => debugDefaultTargetPlatformOverride = TargetPlatform.windows);
+  tearDown(() => debugDefaultTargetPlatformOverride = null);
+  const patchedBuild =
+      bool.fromEnvironment('LCC_NEXT_WINDOWS_8762') &&
+      bool.fromEnvironment('LCC_NEXT_VERIFIED_TOKEN_PAYMENTS');
   late _Engine first, second;
   late ParallelMarketOperations sessions;
   const login = {'wallet_name': 'synthetic', 'allow_registrations': false};
@@ -160,24 +166,33 @@ void main() {
       );
       for (final tokenPair in [('TOKEN', 'ETH'), ('ETH', 'TOKEN')]) {
         for (final method in ['setprice', 'sell']) {
-          await expectLater(
-            ui.submitReviewed(
-              ui.generation,
-              () => sessions.mm2Rpc({
-                'method': method,
-                'base': tokenPair.$1,
-                'rel': tokenPair.$2,
-              }),
-              method: method,
-            ),
-            throwsA(
-              isA<StateError>().having(
-                (e) => e.message,
-                'reason',
-                contains('EVM token'),
-              ),
-            ),
+          final submission = ui.submitReviewed(
+            ui.generation,
+            () => sessions.mm2Rpc({
+              'method': method,
+              'base': tokenPair.$1,
+              'rel': tokenPair.$2,
+            }),
+            method: method,
           );
+          if (patchedBuild) {
+            final result = await submission;
+            expect(
+              result['engine'],
+              net == DexNetwork.komodo ? 'first' : 'second',
+            );
+          } else {
+            await expectLater(
+              submission,
+              throwsA(
+                isA<StateError>().having(
+                  (e) => e.message,
+                  'reason',
+                  contains('EVM token'),
+                ),
+              ),
+            );
+          }
         }
       }
       final quote = await sessions.mm2Rpc({

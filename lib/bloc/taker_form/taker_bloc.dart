@@ -253,7 +253,7 @@ class TakerBloc extends Bloc<TakerEvent, TakerState> {
     }
 
     final buyCoin = _coinsRepo.getCoin(selectedOrder.coin);
-    if (sellCoin.protocolType == 'ERC20' || buyCoin?.protocolType == 'ERC20') {
+    if (!TokenSwapGuard.verifiedTokenPayments && (sellCoin.protocolType == 'ERC20' || buyCoin?.protocolType == 'ERC20')) {
       emit(state.copyWith(inProgress: () => false));
       add(TakerAddError(DexFormError(error: TokenSwapGuard.message)));
       return;

@@ -1,11 +1,14 @@
 {
+  "schema": 1,
+  "platform": "windows-x64",
   "network": 6133,
   "executable": "kdf_lccnext_6133.exe",
-  "size": 83181056,
-  "sha256": "7A1AF90AE7F8A1463FBE84AD4C06EECA8C046424521F9F7BE3DEE9D4F5EDAF35",
-  "upstreamArchiveSize": 29354617,
-  "upstreamArchiveSha256": "4839A22F8722E5AB9B249C2E0D602659E74C45DFCAC7B0345729AAF4738591B2",
-  "upstreamArchiveExecutable": "kdf.exe",
-  "upstreamArchiveUrl": "https://github.com/GLEECBTC/komodo-defi-framework/releases/download/v3.0.0-beta/kdf_d56a7bc-win-x86-64.zip",
-  "upstreamSigningFingerprint": "FD9A772C7300F4C894D1A819FE50480862E6451C"
+  "size": 83169792,
+  "sha256": "F1F59F41FFDF89B2ECB99D489B18DE1B6D79E1BA718B7E4ECE1236921A777CB5",
+  "upstreamBaseCommit": "d56a7bc5028f10b9c1bb8370bb2ee16444796a23",
+  "buildTag": "d56a7bc_lcc_228efc10",
+  "communityPatchApplied": true,
+  "patchSha256": "228EFC108C3FB3EB9D20F2E2C0FAA29F142797676720BFE42630B5954F84A3F7",
+  "sourceArchiveName": "kdf-6133-d56a7bc-lcc-payment-fix-source.zip",
+  "sourceArchiveSha256": "FC4787C3EA1850504AB7819F58221CD0A8D43CC881780523A4D96F90D600CA1B"
 }

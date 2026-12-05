@@ -1,0 +1,23 @@
+--- a/mm2src/coins/eth.rs
++++ b/mm2src/coins/eth.rs
+@@ -5052,13 +5052,13 @@
+                                 }
+                             },
+                         };
+-
+-                        if decoded[1] != Token::Uint(expected_amount) {
+-                            return MmError::err(ValidatePaymentError::WrongPaymentTx(format!(
+-                                "Payment tx amount arg {:?} is invalid, expected {:?}",
+-                                decoded[1], expected_amount,
+-                            )));
+-                        }
++                    }
++
++                    if decoded[1] != Token::Uint(expected_amount) {
++                        return MmError::err(ValidatePaymentError::WrongPaymentTx(format!(
++                            "Payment tx amount arg {:?} is invalid, expected {:?}",
++                            decoded[1], expected_amount,
++                        )));
+                     }
+ 
+                     if tx_from_rpc.value != expected_value {

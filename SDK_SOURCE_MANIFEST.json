@@ -4169,7 +4169,7 @@
   },
   {
     "path": "sdk/packages/komodo_defi_framework/lib/src/operations/kdf_operations_local_executable.dart",
-    "sha256": "4D199DBFE251D0C43F95ACB3F7A29B3C6664051770EB99C6DDCB31506E74ED11"
+    "sha256": "7512A797B37633E4B2B0AFA320B22D3FC56C414F5832202EEE64ABC48995545A"
   },
   {
     "path": "sdk/packages/komodo_defi_framework/lib/src/operations/kdf_operations_native.dart",
@@ -4313,7 +4313,7 @@
   },
   {
     "path": "sdk/packages/komodo_defi_framework/pubspec.yaml",
-    "sha256": "1C37FE690CF4EAD839769C5EDBD3989ABD41B0F689263AA806AFD5F756A4DB29"
+    "sha256": "F73453EB5DE795750120256EDB79D021373253D5CB6347496F04DA831333211B"
   },
   {
     "path": "sdk/packages/komodo_defi_framework/src/CMakeLists.txt",

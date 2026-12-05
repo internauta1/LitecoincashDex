@@ -2,13 +2,15 @@ param(
   [ValidateSet('Production','Validation','Manual')][string]$Mode='Production',
   [string]$KdfFile,
   [string]$KdfUrl,
-  [string]$GleecKdfArchive,
+  [string]$GleecKdfFile,
+  [string]$GleecKdfUrl,
   [string]$NativeDependencyCache,
   [switch]$Offline
 )
 $ErrorActionPreference='Stop'
 $root=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 if(-not $env:OS -or $env:OS -ne 'Windows_NT'){throw 'This release build supports Windows only'}
+if($GleecKdfFile -and $GleecKdfUrl){throw 'Select one explicit 6133 KDF source'}
 if($KdfFile -and $KdfUrl){throw 'Select one explicit KDF source'}
 $oldOffline=$env:LCC_NEXT_OFFLINE_BUILD
 $oldFirebaseCache=$env:LCC_NEXT_FIREBASE_SDK_DIR
@@ -34,11 +36,8 @@ try {
   else{& python (Join-Path $PSScriptRoot 'prepare_kdf.py')}
   if($LASTEXITCODE -ne 0){throw 'Exact approved KDF must be provisioned before building'}
   $gleecArgs = @('--network','6133')
-  if ($GleecKdfArchive) { $gleecArgs += @('--upstream-archive',$GleecKdfArchive) }
-  elseif (!$Offline) {
-    $gleecLock = Get-Content (Join-Path $root 'artifacts/kdf/windows-6133.lock.json') -Raw | ConvertFrom-Json
-    $gleecArgs += @('--url',$gleecLock.upstreamArchiveUrl)
-  }
+  if ($GleecKdfFile) { $gleecArgs += @('--file',$GleecKdfFile) }
+  elseif ($GleecKdfUrl) { $gleecArgs += @('--url',$GleecKdfUrl) }
   & python (Join-Path $PSScriptRoot 'prepare_kdf.py') @gleecArgs
   if ($LASTEXITCODE) { throw '6133 engine verification failed' }
   $lock=Join-Path $root 'pubspec.lock';$before=(Get-FileHash $lock).Hash
@@ -77,18 +76,18 @@ try {
       '--dart-define=LCC_NEXT_LEGACY_KDF_TEST=true','--dart-define=LCC_NEXT_TEST_RPC_PORT=17993',
       '--dart-define=LCC_NEXT_SSE_DIAGNOSTICS=true',
       '--dart-define=LCC_NEXT_TEST_ROOT=E:\codex\LitecoinCashDEX-Next\.isolated-testing\mission-20261103')
-  }else{$arguments+=@('--target=lib/main.dart','--dart-define=LCC_NEXT_DUAL_NETWORK=true')}
+  }else{$arguments+=@('--target=lib/main.dart','--dart-define=LCC_NEXT_DUAL_NETWORK=true','--dart-define=LCC_NEXT_VERIFIED_TOKEN_PAYMENTS=true')}
   & $flutter.Source @arguments
   if($LASTEXITCODE -ne 0){throw 'Windows Release compilation failed'}
   & python (Join-Path $PSScriptRoot 'verify_sources.py')
   if($LASTEXITCODE -ne 0){throw 'Build changed the reviewed SDK/static assets'}
   $output=Join-Path $root 'build/windows/x64/runner/Release'
   $engine=if($Mode -ne 'Production'){'mm2_lccnext_isolated.exe'}else{'mm2_lccnext_8762.exe'}
-  if((Get-FileHash (Join-Path $output $engine)).Hash -cne 'FB641F1DF1CEB46D7C26F71BCA6BED12ACC07DEB188C7A96F93D20DF61B24AB2'){
+  if((Get-FileHash (Join-Path $output $engine)).Hash -cne '046937440CE20CEC2327C5704F79114407E8E71C67EF00641272DB41FBAD2FBC'){
     throw 'Packaged KDF mismatch'
   }
   $secondaryEngine=if($Mode -eq 'Production'){'kdf_lccnext_6133.exe'}else{'kdf_lccnext_6133_isolated.exe'}
-  if ((Get-FileHash (Join-Path $output $secondaryEngine)).Hash -cne '7A1AF90AE7F8A1463FBE84AD4C06EECA8C046424521F9F7BE3DEE9D4F5EDAF35') {
+  if ((Get-FileHash (Join-Path $output $secondaryEngine)).Hash -cne 'F1F59F41FFDF89B2ECB99D489B18DE1B6D79E1BA718B7E4ECE1236921A777CB5') {
     throw 'Packaged 6133 KDF mismatch'
   }
   [pscustomobject]@{secondaryNetid=6133;readOnlyProbeRpc=17994;mode=$Mode;netid=8762;rpc=$(if($Mode -ne 'Production'){17993}else{17883});

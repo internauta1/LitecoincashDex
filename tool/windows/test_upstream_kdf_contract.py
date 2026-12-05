@@ -141,8 +141,8 @@ class UpstreamArtifactTests(unittest.TestCase):
     def test_build_layers_pin_the_same_new_engine(self):
         root = Path(__file__).resolve().parents[2]
         lock = json.loads((root/'artifacts/kdf/windows.lock.json').read_text(encoding='utf-8'))
-        self.assertEqual(lock['embeddedSourceCommit'], 'c800ea03f12dab33d2dc04a1d858ee6da111203f')
-        self.assertEqual(lock['sha256'], 'FB641F1DF1CEB46D7C26F71BCA6BED12ACC07DEB188C7A96F93D20DF61B24AB2')
+        self.assertEqual(lock['upstreamBaseCommit'], 'c800ea03f12dab33d2dc04a1d858ee6da111203f')
+        self.assertEqual(lock['sha256'], '046937440CE20CEC2327C5704F79114407E8E71C67EF00641272DB41FBAD2FBC')
         self.assertIn(lock['sha256'].lower(), (root/'windows/CMakeLists.txt').read_text(encoding='utf-8'))
         self.assertIn(lock['sha256'], (root/'tool/windows/build.ps1').read_text(encoding='utf-8'))
         self.assertFalse((root/'docs/publication/KDF-COMMUNITY.patch').exists())

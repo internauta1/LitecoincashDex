@@ -402,7 +402,7 @@ class MakerFormBloc implements BlocBase {
   }
 
   Future<bool> _validateFormFields() async {
-    if (sellCoin?.protocolType == 'ERC20' || buyCoin?.protocolType == 'ERC20') {
+    if (!TokenSwapGuard.verifiedTokenPayments && (sellCoin?.protocolType == 'ERC20' || buyCoin?.protocolType == 'ERC20')) {
       _setFormErrors([DexFormError(error: TokenSwapGuard.message)]);
       return false;
     }
@@ -583,7 +583,7 @@ class MakerFormBloc implements BlocBase {
   Future<TextError?> makeOrder(int reviewedGeneration) async {
     if (!DexNetworkSession.instance.canSubmit(reviewedGeneration))
       return TextError(error: LocaleKeys.dexUnableToStartSwap.tr());
-    if (sellCoin?.protocolType == 'ERC20' || buyCoin?.protocolType == 'ERC20') {
+    if (!TokenSwapGuard.verifiedTokenPayments && (sellCoin?.protocolType == 'ERC20' || buyCoin?.protocolType == 'ERC20')) {
       return TextError(error: TokenSwapGuard.message);
     }
     if ((sellCoin?.walletOnly ?? true) || (buyCoin?.walletOnly ?? true)) {

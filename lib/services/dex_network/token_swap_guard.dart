@@ -1,5 +1,13 @@
-/// Temporary containment for the two pinned Windows KDF engines.
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
+
+/// The Windows package enables token trading only with its two verified engines.
 class TokenSwapGuard {
+  static bool get verifiedTokenPayments =>
+      !kIsWeb &&
+      defaultTargetPlatform == TargetPlatform.windows &&
+      const bool.fromEnvironment('LCC_NEXT_WINDOWS_8762') &&
+      const bool.fromEnvironment('LCC_NEXT_VERIFIED_TOKEN_PAYMENTS');
   static const message =
       'New EVM token orders are paused pending a swap engine security update.';
   static const _unknown = 'Cannot verify the trading asset protocol.';
@@ -16,7 +24,13 @@ class TokenSwapGuard {
       final id = entry['coin'];
       if (id is! String || id.isEmpty) continue;
       final protocol = entry['protocol'];
-      if (protocol is Map && protocol['type'] == 'ERC20') _tokens.add(id);
+      if (protocol is Map && protocol['type'] == 'ERC20') {
+        _tokens.add(id);
+        if (verifiedTokenPayments) {
+          _allowed.add(id);
+          continue;
+        }
+      }
       if (protocol is Map &&
           const {
             'UTXO',
@@ -43,7 +57,8 @@ class TokenSwapGuard {
 
   void check(Map<String, dynamic> request) {
     void pair(Map fields) {
-      if (_tokens.contains(fields['base']) || _tokens.contains(fields['rel']))
+      if (!verifiedTokenPayments &&
+          (_tokens.contains(fields['base']) || _tokens.contains(fields['rel'])))
         throw StateError(message);
       if (!_allowed.contains(fields['base']) ||
           !_allowed.contains(fields['rel'])) {

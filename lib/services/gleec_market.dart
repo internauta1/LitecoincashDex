@@ -52,7 +52,7 @@ class GleecMarket {
       ? 'kdf_lccnext_6133_isolated.exe'
       : 'kdf_lccnext_6133.exe';
   static const binaryHash =
-      '7a1af90ae7f8a1463fbe84ad4c06eeca8c046424521f9f7be3dee9d4f5edaf35';
+      'f1f59f41ffdf89b2ecb99d489b18de1b6d79e1ba718b7e4ece1236921a777cb5';
   static const _assets = 'packages/komodo_defi_framework/assets/config';
   // Explicit, pinned test choice; never an automatic fallback.
   final GleecMarketEngine engine;

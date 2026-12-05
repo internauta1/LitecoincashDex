@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart' show sha256;
+
 import 'package:komodo_defi_framework/src/config/kdf_config.dart';
 import 'package:komodo_defi_framework/src/exceptions/kdf_exception.dart';
 import 'package:komodo_defi_framework/src/exceptions/kdf_transport_exception.dart';
@@ -155,6 +157,14 @@ class KdfOperationsLocalExecutable implements IKdfOperations {
       );
     }
 
+    if (this is WindowsKdfSupervisor && kWindows8762Release) {
+      final file = File(executablePath);
+      if (!p.equals(await file.resolveSymbolicLinks(), file.absolute.path) ||
+          (await sha256.bind(file.openRead()).first).toString() !=
+              '046937440ce20cec2327c5704f79114407e8e71c67ef00641272db41fbad2fbc') {
+        throw StateError('8762 executable identity mismatch');
+      }
+    }
     if (this is WindowsKdfSupervisor) {
       await WindowsKdfEndpoint.requireNoExistingProcess(executablePath);
     }

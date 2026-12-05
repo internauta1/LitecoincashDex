@@ -1,3 +1,5 @@
 # Preserve exact reviewed bytes, including vendored files and SHA-256 inputs.
 # Do not let a contributor's global core.autocrlf alter the SDK/static manifest.
 * -text
+# Unified patches use one space to represent an empty context line.
+tool/windows/kdf-patches/*.patch whitespace=-blank-at-eol
