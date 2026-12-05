@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:komodo_defi_types/komodo_defi_types.dart';
 import 'package:mocktail/mocktail.dart';
 
 import 'package:flutter/foundation.dart';
@@ -39,32 +40,47 @@ void main() {
       test('OS error $code propagates after $attempts reads', () async {
         final error = FileSystemException('failure', '', OSError('test', code));
         when(() => backend.read(key: key)).thenAnswer((_) async => throw error);
-        await expectLater(storage.getUser('synthetic'), throwsA(same(error)));
+        await expectLater(
+          storage.getUser('synthetic'),
+          throwsA(
+            code == 32
+                ? isA<AuthException>().having(
+                    (e) => e.type,
+                    'type',
+                    AuthExceptionType.apiConnectionError,
+                  )
+                : same(error),
+          ),
+        );
         verify(() => backend.read(key: key)).called(attempts);
       });
     }
   });
-  test('Windows active-user read waits for an in-progress record write', () async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
-    addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    FlutterSecureStorage.setMockInitialValues({});
-    final release = Completer<void>();
-    final entered = Completer<void>();
-    final write = withWalletRecordLock(() async {
-      entered.complete();
-      await release.future;
-    });
-    await entered.future;
-    var readCompleted = false;
-    final read = SecureLocalStorage.withStorage(const FlutterSecureStorage())
-        .getUser('synthetic').whenComplete(() => readCompleted = true);
-    try {
-      await Future<void>.delayed(Duration.zero);
-      expect(readCompleted, isFalse);
-    } finally {
-      release.complete();
-      await write;
-      await read;
-    }
-  });
+  test(
+    'Windows active-user read waits for an in-progress record write',
+    () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      FlutterSecureStorage.setMockInitialValues({});
+      final release = Completer<void>();
+      final entered = Completer<void>();
+      final write = withWalletRecordLock(() async {
+        entered.complete();
+        await release.future;
+      });
+      await entered.future;
+      var readCompleted = false;
+      final read = SecureLocalStorage.withStorage(
+        const FlutterSecureStorage(),
+      ).getUser('synthetic').whenComplete(() => readCompleted = true);
+      try {
+        await Future<void>.delayed(Duration.zero);
+        expect(readCompleted, isFalse);
+      } finally {
+        release.complete();
+        await write;
+        await read;
+      }
+    },
+  );
 }

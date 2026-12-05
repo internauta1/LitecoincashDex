@@ -8,6 +8,13 @@ import 'package:komodo_defi_local_auth/src/auth/wallet_catalog_lock.dart';
 import 'package:komodo_defi_types/komodo_defi_type_utils.dart';
 import 'package:komodo_defi_types/komodo_defi_types.dart';
 
+/// A fresh record read is required before authenticated work can proceed.
+final class WalletRecordBusyException extends AuthException {
+  WalletRecordBusyException()
+      : super('Wallet identity storage is temporarily busy',
+            type: AuthExceptionType.apiConnectionError);
+}
+
 abstract class Storage {
   Future<void> write(String key, String value);
   Future<String?> read(String key);
@@ -68,14 +75,15 @@ class SecureLocalStorage {
           return _readUser(walletName);
         }
         // A short Windows sharing violation can occur outside the SDK lock.
-        // Retry only the read. Persistent failures reach normal auth cleanup.
+        // A busy record cannot supply a fresh identity proof for this call.
         const delays = [75, 150, 300];
         for (var attempt = 0; ; attempt++) {
           try {
             return await _readUser(walletName);
           } on FileSystemException catch (error) {
-            if (error.osError?.errorCode != 32 || attempt == delays.length) {
-              rethrow;
+            if (error.osError?.errorCode != 32) rethrow;
+            if (attempt == delays.length) {
+              throw WalletRecordBusyException();
             }
             await Future<void>.delayed(Duration(milliseconds: delays[attempt]));
           }

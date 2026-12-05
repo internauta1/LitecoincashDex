@@ -708,7 +708,11 @@ class KomodoDefiLocalAuth implements KomodoDefiAuth {
     await ensureInitialized();
 
     // Emit the current user state as the initial value
-    yield await _authService.getActiveUser();
+    try {
+      yield await _authService.getActiveUser();
+    } on WalletRecordBusyException {
+      // No new proof yet. Keep listening for the next verified transition.
+    }
 
     // Then emit subsequent changes
     yield* _authService.authStateChanges;

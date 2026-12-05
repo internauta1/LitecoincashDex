@@ -283,7 +283,7 @@ class CoinsBloc extends Bloc<CoinsEvent, CoinsState> {
                 !(state.walletCoins[id]?.isActivating ?? false),
           )
           .toList();
-      if (pending.isNotEmpty) add(CoinsActivated(pending));
+      if (pending.isNotEmpty) add(CoinsActivated.recover(pending, generation));
     } on AuthException {
       // A policy result can arrive before any wallet has signed in.
     } on WalletChangedDisconnectException {
@@ -541,6 +541,8 @@ class CoinsBloc extends Bloc<CoinsEvent, CoinsState> {
     Emitter<CoinsState> emit,
   ) async {
     final generation = _walletSessionGeneration;
+    final recovery = event.recoveryGeneration;
+    if (recovery != null && recovery != generation) return;
     final user = await _kdfSdk.auth.currentUser;
     if (user == null || emit.isDone || generation != _walletSessionGeneration) {
       return;
@@ -548,7 +550,12 @@ class CoinsBloc extends Bloc<CoinsEvent, CoinsState> {
     // Start off by emitting the newly activated coins so that they all appear
     // in the list at once, rather than one at a time as they are activated
     emit(_prePopulateListWithActivatingCoins(event.coinIds));
-    await _activateCoins(event.coinIds, emit, expectedWalletId: user.walletId);
+    await _activateCoins(
+      event.coinIds,
+      emit,
+      expectedWalletId: user.walletId,
+      isAutomatic: recovery != null,
+    );
     if (isClosed || emit.isDone || generation != _walletSessionGeneration) {
       return;
     }
@@ -868,6 +875,7 @@ class CoinsBloc extends Bloc<CoinsEvent, CoinsState> {
     Emitter<CoinsState> emit, {
     required WalletId expectedWalletId,
     bool isInitialLogin = false,
+    bool isAutomatic = false,
   }) async {
     final generation = _walletSessionGeneration;
     void cancelPendingActivation() {
@@ -884,119 +892,124 @@ class CoinsBloc extends Bloc<CoinsEvent, CoinsState> {
       _log.warning('No coins to activate');
       return;
     }
-    final session = await _kdfSdk.auth.captureSessionContext();
-    await _kdfSdk.walletAssets.load();
-    _kdfSdk.auth.ensureSessionContextCurrent(session);
-    // Filter out assets that are not available in the SDK. This is to avoid activation
-    // activation loops for assets not supported by the SDK.this may happen if the wallet
-    // has assets that were removed from the SDK or the config has unsupported default
-    // assets.
-    // `.first`, not `.single`: a config id that resolves to more than one asset
-    // must not throw here. This runs inside the login fan-out, where the throw
-    // would abort activation for every coin, not just the ambiguous one.
-    final availableAssets = coins
-        .map((coin) => _kdfSdk.assets.findAssetsByConfigId(coin))
-        .where((assetsSet) => assetsSet.isNotEmpty)
-        .map((assetsSet) => assetsSet.first)
-        .toList();
-
-    // Retain explicit wallet intent while activation is waiting for policy.
-    // Restoring an existing selection never rewrites metadata.
-    if (!isInitialLogin) {
-      await _kdfSdk.walletAssets.add(
-        availableAssets.map((asset) => asset.id.id),
-        expectedWalletId: expectedWalletId,
-        expectedSession: session,
-      );
+    try {
+      final session = await _kdfSdk.auth.captureSessionContext();
+      await _kdfSdk.walletAssets.load();
       _kdfSdk.auth.ensureSessionContextCurrent(session);
-    }
-    if (!_tradingStatusService.isActivationReady) {
-      cancelPendingActivation();
-      return;
-    }
+      // Filter out assets that are not available in the SDK. This is to avoid activation
+      // activation loops for assets not supported by the SDK.this may happen if the wallet
+      // has assets that were removed from the SDK or the config has unsupported default
+      // assets.
+      // `.first`, not `.single`: a config id that resolves to more than one asset
+      // must not throw here. This runs inside the login fan-out, where the throw
+      // would abort activation for every coin, not just the ambiguous one.
+      final availableAssets = coins
+          .map((coin) => _kdfSdk.assets.findAssetsByConfigId(coin))
+          .where((assetsSet) => assetsSet.isNotEmpty)
+          .map((assetsSet) => assetsSet.first)
+          .toList();
 
-    // Filter out blocked assets
-    var coinsToActivate = _tradingStatusService.filterAllowedAssets(
-      availableAssets,
-    );
+      // Retain explicit wallet intent while activation is waiting for policy.
+      // Restoring an existing selection never rewrites metadata.
+      if (!isInitialLogin && !isAutomatic) {
+        await _kdfSdk.walletAssets.add(
+          availableAssets.map((asset) => asset.id.id),
+          expectedWalletId: expectedWalletId,
+          expectedSession: session,
+        );
+        _kdfSdk.auth.ensureSessionContextCurrent(session);
+      }
+      if (!_tradingStatusService.isActivationReady) {
+        cancelPendingActivation();
+        return;
+      }
 
-    // During initial login auto-activation, skip ZHTLC assets that would
-    // trigger configuration dialogs (i.e. no saved configuration yet).
-    if (_isInitialActivationInProgress) {
-      coinsToActivate = await _filterAssetsForInitialActivation(
-        coinsToActivate,
+      // Filter out blocked assets
+      var coinsToActivate = _tradingStatusService.filterAllowedAssets(
+        availableAssets,
       );
-    }
 
-    if (isInitialLogin) {
-      // One forced activated-assets read for the whole fan-out instead of one
-      // per asset. Placed immediately before the fan-out so the staleness
-      // window is sub-millisecond, preserving the freshness guarantee that the
-      // per-asset force-refresh was added for (#3463, NoSuchCoin race).
-      try {
-        // A single serialised gate in front of the entire fan-out, so it must
-        // not hang - ActivatedAssetsCache bounds the read itself. Failing open
-        // is safe: activateAssetsSync still checks isAssetActivated per asset,
-        // and SharedActivationCoordinator rechecks again before activating.
-        await _coinsRepo.getActivatedAssetIds(forceRefresh: true);
-      } catch (e, s) {
-        _log.warning(
-          'Failed to pre-fetch activated assets before login fan-out; '
-          'continuing with per-asset checks',
-          e,
-          s,
+      // During initial login auto-activation, skip ZHTLC assets that would
+      // trigger configuration dialogs (i.e. no saved configuration yet).
+      if (_isInitialActivationInProgress) {
+        coinsToActivate = await _filterAssetsForInitialActivation(
+          coinsToActivate,
         );
       }
-    }
 
-    // The repo defaults (15 attempts, 500ms -> 10s exponential) are ~105s of
-    // pure sleep per asset. Login uses a bounded budget; policy recovery and
-    // explicit requests resume suspended assets without relying on balances.
-    if (!_kdfSdk.auth.isSessionContextCurrent(session) ||
-        generation != _walletSessionGeneration ||
-        !_tradingStatusService.isActivationReady) {
-      cancelPendingActivation();
-      return;
-    }
-    final enableFutures = coinsToActivate
-        .map(
-          (asset) => _coinsRepo.activateAssetsSync(
-            [asset],
-            addToWalletMetadata: false,
-            useSharedActivationCache: isInitialLogin,
-            maxRetryAttempts: isInitialLogin
-                ? _loginActivationRetryAttempts
-                : _defaultActivationRetryAttempts,
-            maxRetryDelay: isInitialLogin
-                ? _loginActivationMaxRetryDelay
-                : _defaultActivationMaxRetryDelay,
-          ),
-        )
-        .toList();
-
-    // The window the jank actually lives in. `WalletLoadMark.firstBalance`,
-    // which brackets the `wallet_load` span, fires as soon as *one* asset has
-    // both a balance and a price - while the rest of the fan-out is still
-    // running. Measuring only that span systematically misses the storm.
-    // No-op unless the build set FRAME_TIMING_CAPTURE.
-    if (isInitialLogin) frameSpanStart(_activationStormSpan);
-
-    // Ignore the return type here and let the broadcast handle the state updates as
-    // coins are activated.
-    try {
-      await Future.wait(enableFutures);
-    } on WalletChangedDisconnectException {
-      cancelPendingActivation();
-    } on ActivationPolicyException {
-      cancelPendingActivation();
-    } finally {
       if (isInitialLogin) {
-        frameSpanEnd(_activationStormSpan);
-        // Leave the shared cache fresh for the consumers that follow (balance
-        // refresh, portfolio blocs), since the fan-out skipped its per-asset
-        // invalidations. Runs even if an asset failed.
-        _coinsRepo.invalidateActivatedAssetsCache();
+        // One forced activated-assets read for the whole fan-out instead of one
+        // per asset. Placed immediately before the fan-out so the staleness
+        // window is sub-millisecond, preserving the freshness guarantee that the
+        // per-asset force-refresh was added for (#3463, NoSuchCoin race).
+        try {
+          // A single serialised gate in front of the entire fan-out, so it must
+          // not hang - ActivatedAssetsCache bounds the read itself. Failing open
+          // is safe: activateAssetsSync still checks isAssetActivated per asset,
+          // and SharedActivationCoordinator rechecks again before activating.
+          await _coinsRepo.getActivatedAssetIds(forceRefresh: true);
+        } catch (e, s) {
+          _log.warning(
+            'Failed to pre-fetch activated assets before login fan-out; '
+            'continuing with per-asset checks',
+            e,
+            s,
+          );
+        }
       }
+
+      // The repo defaults (15 attempts, 500ms -> 10s exponential) are ~105s of
+      // pure sleep per asset. Login uses a bounded budget; policy recovery and
+      // explicit requests resume suspended assets without relying on balances.
+      if (!_kdfSdk.auth.isSessionContextCurrent(session) ||
+          generation != _walletSessionGeneration ||
+          !_tradingStatusService.isActivationReady) {
+        cancelPendingActivation();
+        return;
+      }
+      final enableFutures = coinsToActivate
+          .map(
+            (asset) => _coinsRepo.activateAssetsSync(
+              [asset],
+              addToWalletMetadata: false,
+              useSharedActivationCache: isInitialLogin,
+              maxRetryAttempts: isInitialLogin
+                  ? _loginActivationRetryAttempts
+                  : _defaultActivationRetryAttempts,
+              maxRetryDelay: isInitialLogin
+                  ? _loginActivationMaxRetryDelay
+                  : _defaultActivationMaxRetryDelay,
+            ),
+          )
+          .toList();
+
+      // The window the jank actually lives in. `WalletLoadMark.firstBalance`,
+      // which brackets the `wallet_load` span, fires as soon as *one* asset has
+      // both a balance and a price - while the rest of the fan-out is still
+      // running. Measuring only that span systematically misses the storm.
+      // No-op unless the build set FRAME_TIMING_CAPTURE.
+      if (isInitialLogin) frameSpanStart(_activationStormSpan);
+
+      // Ignore the return type here and let the broadcast handle the state updates as
+      // coins are activated.
+      try {
+        await Future.wait(enableFutures);
+      } on WalletChangedDisconnectException {
+        cancelPendingActivation();
+      } on ActivationPolicyException {
+        cancelPendingActivation();
+      } finally {
+        if (isInitialLogin) {
+          frameSpanEnd(_activationStormSpan);
+          // Leave the shared cache fresh for the consumers that follow (balance
+          // refresh, portfolio blocs), since the fan-out skipped its per-asset
+          // invalidations. Runs even if an asset failed.
+          _coinsRepo.invalidateActivatedAssetsCache();
+        }
+      }
+    } on Exception {
+      cancelPendingActivation();
+      rethrow;
     }
   }
 

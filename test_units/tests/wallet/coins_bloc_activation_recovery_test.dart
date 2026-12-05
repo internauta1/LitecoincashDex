@@ -238,6 +238,35 @@ void testCoinsBlocActivationRecovery() {
     });
 
     test(
+      'busy session read leaves saved coins eligible for recovery',
+      () async {
+        final auth = _FakeAuth(_user('Original'))..failNextRead = true;
+        final repo = _FakeCoinsRepo()
+          ..catalogue = {asset.id.id: _coin(asset, CoinState.inactive)};
+        final policy = _FakeTradingStatusService();
+        final sdk = _FakeSdk(
+          assets: _FakeAssetManager({asset.id: asset}),
+          pubkeys: _FakePubkeyManager(),
+          auth: auth,
+        );
+        final bloc = CoinsBloc(sdk, repo, policy);
+        addTearDown(bloc.close);
+        addTearDown(sdk.walletAssets.dispose);
+        addTearDown(policy.changes.close);
+        bloc.add(CoinsSessionStarted(auth.user!));
+        await bloc.stream.firstWhere(
+          (state) => state.coins[asset.id.id]?.isSuspended ?? false,
+        );
+        expect(repo.activateCalls, isEmpty);
+        expect(auth.metadataWrites, 0);
+        policy.changes.add(const AppGeoStatus());
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        expect(repo.activateCalls.single.single.id, asset.id);
+        expect(await sdk.walletAssets.load(), {'KMD'});
+      },
+    );
+
+    test(
       'closing during activation cannot queue a late balance refresh',
       () async {
         final completion = Completer<void>();
@@ -480,9 +509,16 @@ class _FakeAuth with RuntimeAuthFixture implements KomodoDefiLocalAuth {
 
   KdfUser? user;
   int metadataWrites = 0;
+  bool failNextRead = false;
 
   @override
-  Future<KdfUser?> get currentUser async => user;
+  Future<KdfUser?> get currentUser async {
+    if (failNextRead) {
+      failNextRead = false;
+      throw AuthException('busy', type: AuthExceptionType.apiConnectionError);
+    }
+    return user;
+  }
 
   @override
   Future<KdfUser> updateMetadataForSession(

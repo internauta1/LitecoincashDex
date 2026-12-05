@@ -430,6 +430,7 @@ class KdfAuthService implements IAuthService {
         try {
           activeUser = await _resolveActiveUserWithinWriteLock();
         } catch (error) {
+          if (error is WalletRecordBusyException) rethrow;
           await _clearFailedAuthenticatedKdfWithinWriteLock('existingSession', error);
           rethrow;
         }
@@ -1266,6 +1267,7 @@ class KdfAuthService implements IAuthService {
         // Update internal state and emit auth state change.
         _emitAuthStateChange(activeUser);
       } catch (error) {
+        if (error is WalletRecordBusyException) rethrow;
         await _clearFailedAuthenticatedKdfWithinWriteLock('restoreSession', error);
         throw AuthException(
           'Failed to restore session: $error',

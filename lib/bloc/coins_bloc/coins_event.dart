@@ -21,12 +21,18 @@ final class CoinsBalanceMonitoringStopped extends CoinsEvent {}
 
 /// Event emitted when user activates a coin for tracking
 final class CoinsActivated extends CoinsEvent {
-  const CoinsActivated(this.coinIds);
+  const CoinsActivated(this.coinIds) : recoveryGeneration = null;
+  const CoinsActivated.recover(this.coinIds, this.recoveryGeneration);
+
+  final int? recoveryGeneration;
 
   final Iterable<String> coinIds;
 
   @override
-  List<Object> get props => [coinIds];
+  List<Object> get props => [
+    coinIds,
+    if (recoveryGeneration != null) recoveryGeneration!,
+  ];
 }
 
 /// Event emitted when user deactivates a coin from tracking
