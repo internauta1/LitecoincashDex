@@ -1,4 +1,6 @@
 dependency_overrides:
+  flutter_secure_storage_windows:
+    path: ./third_party/flutter_secure_storage_windows
   flutter_inappwebview_windows:
     path: ./third_party/flutter_inappwebview_windows
   dragon_charts_flutter:
