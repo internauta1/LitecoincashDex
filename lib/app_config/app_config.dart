@@ -194,7 +194,11 @@ const rampUnsupportedCoinsList = [
 
 // Assets in wallet-only mode on app level,
 // global wallet-only assets are defined in coins config files.
+// Current KDFs cannot settle ZEC or ARRR swaps (GLEECBTC/coins#2142).
+const temporarilyWalletOnlyAssets = {'ZEC', 'ARRR'};
+
 const List<String> appWalletOnlyAssetList = [
+  ...temporarilyWalletOnlyAssets,
   'BET',
   'BOTS',
   'CRYPTO',

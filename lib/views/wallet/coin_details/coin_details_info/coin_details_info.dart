@@ -155,7 +155,20 @@ class _CoinDetailsInfoState extends State<CoinDetailsInfo>
               actions: [_buildDisableButton()],
             ),
             content: Expanded(
-              child: _EntranceTransition(child: _buildContent(context)),
+              child: Column(
+                children: [
+                  if (temporarilyWalletOnlyAssets.contains(widget.coin.abbr))
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 8),
+                      child: Text(
+                        'Available in your wallet. Trading is temporarily unavailable.',
+                      ),
+                    ),
+                  Expanded(
+                    child: _EntranceTransition(child: _buildContent(context)),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

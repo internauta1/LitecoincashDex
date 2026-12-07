@@ -4021,11 +4021,11 @@
   },
   {
     "path": "sdk/packages/komodo_defi_framework/assets/config/coins.json",
-    "sha256": "577F7AEAA66345BB7FFD3C6677A032BFA8F675B01927CDD66BCDB8BA49B90770"
+    "sha256": "4C69EBFCB719E5A23B4292E0D03C71AF24713D4A07CCB219FC7D764BE9F03C74"
   },
   {
     "path": "sdk/packages/komodo_defi_framework/assets/config/coins_config.json",
-    "sha256": "C622B810DF0FAAEE0F726D467D4B0CAD75895E0D5597DD12714C008C8527A1EB"
+    "sha256": "884D0B3C673C926E4B8A9F218BA51BF2FB75ED1120FCE360F7A3C8F808FAD553"
   },
   {
     "path": "sdk/packages/komodo_defi_framework/assets/config/seed_nodes.json",

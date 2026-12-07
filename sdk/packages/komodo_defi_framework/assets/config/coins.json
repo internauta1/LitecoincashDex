@@ -578,6 +578,7 @@
   },
   {
     "coin": "ARRR",
+    "wallet_only": true,
     "asset": "PIRATE",
     "fname": "Pirate",
     "is_privacy_coin": true,
@@ -15593,6 +15594,7 @@
   },
   {
     "coin": "ZEC",
+    "wallet_only": true,
     "name": "zcash",
     "fname": "Zcash",
     "is_privacy_coin": true,
