@@ -65,7 +65,11 @@ class BestOffersController extends ChangeNotifier {
           loading = false;
           notifyListeners();
           _timer?.cancel();
-          _timer = Timer(interval, () => unawaited(refresh()));
+          _timer = Timer(failed ? retryDelay : interval, () {
+            if (!owns()) return;
+            _retryAfter = null;
+            unawaited(refresh());
+          });
         }
       }
     }();

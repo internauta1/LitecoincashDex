@@ -71,7 +71,7 @@ class TradingEntitiesBloc implements BlocBase {
     _marketGeneration = session.generation;
     _authObservationEpoch++;
     _synchronizeWallet(_walletId, forceSessionChange: true);
-    unawaited(fetch());
+    unawaited(_poll());
   }
 
   DateTime? _lastFetchAt;
@@ -94,6 +94,14 @@ class TradingEntitiesBloc implements BlocBase {
   /// while true: we cannot prove which wallet, if any, is live.
   bool _authObservationUnavailable = false;
   int _fetchGeneration = 0;
+
+  // Only a confirmed cancellation can hide a UUID. Keep the two markets
+  // separate, even across a quick market switch and a late book response.
+  final _cancelled = <DexNetwork, Set<String>>{};
+  bool wasCancelled(String? uuid) {
+    final ids = _cancelled[DexNetworkSession.instance.network];
+    return ids != null && ids.contains(normalizeTradingEntityUuid(uuid));
+  }
 
   final Map<String, Future<String?>> _cancelOrderInFlight = {};
   final Map<String, Future<RecoverFundsOfSwapResponse?>> _recoveryInFlight = {};
@@ -154,7 +162,9 @@ class TradingEntitiesBloc implements BlocBase {
     if (_closed) return;
     _authObservationUnavailable = unavailable;
     _authObservationEpoch++;
+    _cancelled.clear();
     _synchronizeWallet(walletId, forceSessionChange: true);
+    if (walletId != null && timer != null) unawaited(_poll());
   }
 
   Future<void> _initializeWalletScope() async {
@@ -167,6 +177,7 @@ class TradingEntitiesBloc implements BlocBase {
     }
     if (_closed || observationEpoch != _authObservationEpoch) return;
     _synchronizeWallet(walletId);
+    if (walletId != null && timer != null) unawaited(_poll());
   }
 
   /// Rebinds every piece of wallet-scoped state to [walletId].
@@ -188,6 +199,7 @@ class TradingEntitiesBloc implements BlocBase {
       }
     }
 
+    if (_walletId != walletId) _cancelled.clear();
     _walletId = walletId;
     _walletGeneration++;
     _fetchGeneration++;
@@ -232,7 +244,9 @@ class TradingEntitiesBloc implements BlocBase {
       user = await freshKdfCurrentUser(_kdfSdk);
     } catch (_) {
       if (!_closed && observationEpoch == _authObservationEpoch) {
-        _onAuthObservation(null, unavailable: true);
+        // The daemon may still be coming online at login. Fail closed, but
+        // allow a later poll to reverify the session if the auth stream is healthy.
+        _synchronizeWallet(null, forceSessionChange: true);
       }
       return;
     }
@@ -244,7 +258,16 @@ class TradingEntitiesBloc implements BlocBase {
     final walletGeneration = _walletGeneration;
     final fetchGeneration = ++_fetchGeneration;
     final loadInitialSwaps = !_hasLoadedInitialSwaps;
-    final fetchedOrders = await _myOrdersService.getOrders() ?? <MyOrder>[];
+    final fetchedOrders = await _myOrdersService.getOrders();
+    if (!_isCurrentWallet(currentWalletId, walletGeneration) ||
+        fetchGeneration != _fetchGeneration) {
+      return;
+    }
+    // A large swaps history must not delay the orders or their counter.
+    // A failed read is not proof that the order list is empty.
+    if (fetchedOrders != null) {
+      myOrders = fetchedOrders.where((o) => !wasCancelled(o.uuid)).toList();
+    }
     final recentSwaps =
         await getRecentSwaps(
           MyRecentSwapsRequest(
@@ -261,12 +284,11 @@ class TradingEntitiesBloc implements BlocBase {
       return;
     }
 
-    myOrders = fetchedOrders;
     _hasLoadedInitialSwaps = true;
     final mergedSwaps = _mergeSwaps(_swaps, recentSwaps);
     swaps = mergedSwaps;
     _reconcileRecoveryStatuses(mergedSwaps);
-    _lastFetchAt = DateTime.now();
+    _lastFetchAt = fetchedOrders == null ? null : DateTime.now();
   }
 
   @override
@@ -281,28 +303,31 @@ class TradingEntitiesBloc implements BlocBase {
     _recoveryStatusController.close();
   }
 
+  int? _pollGeneration;
+
   void runUpdate() {
-    bool updateInProgress = false;
-
-    timer = Timer.periodic(_pollingInterval, (_) async {
-      if (_closed) return;
-      if (updateInProgress) return;
-      if (!_shouldRunBackgroundFetch()) return;
-      // TODO!: do not run for hidden login or HW
-
-      updateInProgress = true;
-      try {
-        await fetch();
-      } catch (e) {
-        if (e is StateError && e.message.contains('disposed')) {
-          _closed = true;
-        } else {
-          await log('fetch error: $e', path: 'TradingEntitiesBloc.fetch');
-        }
-      } finally {
-        updateInProgress = false;
-      }
+    if (_closed || timer != null) return;
+    timer = Timer.periodic(_pollingInterval, (_) {
+      if (!_closed && _shouldRunBackgroundFetch()) unawaited(_poll());
     });
+    if (_walletId != null) unawaited(_poll());
+  }
+
+  Future<void> _poll() async {
+    final generation = _walletGeneration;
+    if (_closed || _pollGeneration == generation) return;
+    _pollGeneration = generation;
+    try {
+      await fetch();
+    } catch (e) {
+      if (e is StateError && e.message.contains('disposed')) {
+        _closed = true;
+      } else {
+        await log('Market refresh failed', path: 'TradingEntitiesBloc.fetch');
+      }
+    } finally {
+      if (_pollGeneration == generation) _pollGeneration = null;
+    }
   }
 
   bool _shouldRunBackgroundFetch() {
@@ -370,9 +395,20 @@ class TradingEntitiesBloc implements BlocBase {
         ),
         method: 'cancel_order',
       );
-      // Mm2Api reports transport failures as a non-String `error` payload, so
-      // normalise anything present to the generic message.
-      return response['error'] == null ? null : LocaleKeys.somethingWrong.tr();
+      // Both legacy KDF cancel_order handlers return {"result":"success"}.
+      // Do not hide pending, rejected or ambiguous orders.
+      if (response['error'] != null ||
+          response['error_type'] != null ||
+          response['result'] != 'success' ||
+          !_isCurrentWallet(walletId, generation) ||
+          !market.canSubmit(review)) {
+        return LocaleKeys.somethingWrong.tr();
+      }
+      (_cancelled[market.network] ??= <String>{}).add(uuid);
+      myOrders = _myOrders
+          .where((order) => normalizeTradingEntityUuid(order.uuid) != uuid)
+          .toList();
+      return null;
     } catch (_) {
       return LocaleKeys.somethingWrong.tr();
     }

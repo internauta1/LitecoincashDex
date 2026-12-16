@@ -76,14 +76,14 @@ try {
       '--dart-define=LCC_NEXT_LEGACY_KDF_TEST=true','--dart-define=LCC_NEXT_TEST_RPC_PORT=17993',
       '--dart-define=LCC_NEXT_SSE_DIAGNOSTICS=true',
       '--dart-define=LCC_NEXT_TEST_ROOT=E:\codex\LitecoinCashDEX-Next\.isolated-testing\mission-20261103')
-  }else{$arguments+=@('--target=lib/main.dart','--dart-define=LCC_NEXT_DUAL_NETWORK=true','--dart-define=LCC_NEXT_VERIFIED_TOKEN_PAYMENTS=true')}
+  }else{$arguments+=@('--target=lib/main.dart','--dart-define=LCC_NEXT_DUAL_NETWORK=true','--dart-define=LCC_NEXT_VERIFIED_TOKEN_PAYMENTS=true','--dart-define=LCC_NEXT_ORIGINAL_BOT=true')}
   & $flutter.Source @arguments
   if($LASTEXITCODE -ne 0){throw 'Windows Release compilation failed'}
   & python (Join-Path $PSScriptRoot 'verify_sources.py')
   if($LASTEXITCODE -ne 0){throw 'Build changed the reviewed SDK/static assets'}
   $output=Join-Path $root 'build/windows/x64/runner/Release'
   $engine=if($Mode -ne 'Production'){'mm2_lccnext_isolated.exe'}else{'mm2_lccnext_8762.exe'}
-  if((Get-FileHash (Join-Path $output $engine)).Hash -cne '046937440CE20CEC2327C5704F79114407E8E71C67EF00641272DB41FBAD2FBC'){
+  if((Get-FileHash (Join-Path $output $engine)).Hash -cne '032FB85A978C65DFB4C838D2B3C38FF9819EB734781628467D39364B9E3C347D'){
     throw 'Packaged KDF mismatch'
   }
   $secondaryEngine=if($Mode -eq 'Production'){'kdf_lccnext_6133.exe'}else{'kdf_lccnext_6133_isolated.exe'}

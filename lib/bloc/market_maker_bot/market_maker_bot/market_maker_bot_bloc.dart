@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:web_dex/services/dex_network/network_session.dart';
+import 'package:web_dex/services/dex_network/native_bot_guard.dart';
 
 import 'package:bloc/bloc.dart';
 import 'package:bloc_concurrency/bloc_concurrency.dart';
@@ -38,6 +40,10 @@ class MarketMakerBotBloc
       onError: (_) => _onWalletObservation(null),
       onDone: () => _onWalletObservation(null),
     );
+    if (originalBotEnabled) {
+      on<MarketMakerBotEvent>(_onNetworkBot, transformer: sequential());
+      return;
+    }
     on<MarketMakerBotStartRequested>(
       _onStartRequested,
       transformer: restartable(),
@@ -104,6 +110,59 @@ class MarketMakerBotBloc
   Future<void> close() {
     _authListener?.cancel();
     return super.close();
+  }
+
+  // Keep the original form, order registry and KDF simple market maker.
+  // Never run the old pre-emptive cancellation loop against manual orders.
+  Future<void> _onNetworkBot(
+    MarketMakerBotEvent event,
+    Emitter<MarketMakerBotState> emit,
+  ) async {
+    final session = DexNetworkSession.instance;
+    final wallet = captureWalletSession();
+    final market = session.network;
+    final version = session.generation;
+    bool valid() => wallet != null &&
+        _isCurrentWalletSession(wallet) && session.network == market &&
+        session.canSubmit(version) && !emit.isDone &&
+        (event is! MarketMakerBotStartRequested || event.allowed?.call()==true);
+    MarketMakerBotState status([String? error]) => MarketMakerBotState(
+      status: session.botActive
+          ? MarketMakerBotStatus.running : MarketMakerBotStatus.stopped,
+      errorMessage: error,
+    );
+    if (!valid()) {
+      emit(status('Connect your HD wallet and check the network in Swap.'));
+      return;
+    }
+    try {
+      await session.withBotSession(valid, () async {
+        if (event is MarketMakerBotStopRequested) {
+          if (session.botActive) {
+            emit(const MarketMakerBotState.stopping());
+            await _botRepository.stop(botId:event.botId);
+          }
+        } else if (session.botActive) {
+          throw const BotCheckFailed('Stop the bot before changing its pairs.');
+        } else if (event is MarketMakerBotStartRequested) {
+          emit(const MarketMakerBotState.starting());
+          await _botRepository.start(botId:event.botId, reviewedPairs:event.pairs);
+        } else if (event is MarketMakerBotOrderUpdateRequested) {
+          await _botRepository.addTradePairToStoredSettings(event.tradePair);
+        } else if (event is MarketMakerBotOrderCancelRequested) {
+          await _botRepository.removeTradePairsFromStoredSettings(event.tradePairs.toList());
+        }
+      });
+      if (!emit.isDone) {
+        emit(status(valid()?null:'Wallet or market changed. Check the bot status before retrying.'));
+      }
+    } catch (error) {
+      if (!emit.isDone) {
+        emit(status(error is BotCheckFailed ? error.message :
+          session.botActive ? 'Bot status unconfirmed. Use Stop before switching networks.' :
+          'Check your HD wallet, trading pair and selected network.'));
+      }
+    }
   }
 
   Future<void> _onStartRequested(

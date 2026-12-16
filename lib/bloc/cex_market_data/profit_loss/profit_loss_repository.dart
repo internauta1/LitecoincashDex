@@ -74,6 +74,37 @@ class ProfitLossRepository {
     }
   }
 
+  Future<List<ProfitLoss>?> recentChart(
+    AssetId coin,
+    String fiat,
+    String walletId,
+  ) async {
+    final session = await _sdk.auth.captureSessionContext();
+    final user = await _sdk.auth.currentUser;
+    _sdk.auth.ensureSessionContextCurrent(session);
+    if (user == null || user.walletId.name != walletId) {
+      throw const WalletChangedDisconnectException('Chart owner changed');
+    }
+    final key = ProfitLossCache.getPrimaryKey(
+      coinId: coin.id,
+      fiatCurrency: fiat,
+      walletId: walletId,
+      isHdWallet: user.isHd,
+    );
+    final entry = await _profitLossCacheProvider.get(key);
+    _sdk.auth.ensureSessionContextCurrent(session);
+    if (entry == null ||
+        !entry.matchesRecentChart(
+          coin.id,
+          fiat,
+          walletId,
+          user.isHd,
+          DateTime.now(),
+        ))
+      return null;
+    return entry.profitLosses;
+  }
+
   Future<void> clearCache() async {
     final stopwatch = Stopwatch()..start();
     _log.fine('Clearing profit/loss cache');
@@ -240,6 +271,22 @@ class ProfitLossRepository {
 }
 
 extension ProfitLossExtension on List<ProfitLoss> {
+  // The realized ledger stores cumulative P&L. For each outgoing movement
+  // its consumed FIFO cost equals the net proceeds minus that row's gain.
+  ChartData disposalCosts() {
+    final costs = <Point<double>>[];
+    var previous = 0.0;
+    for (final row in this) {
+      if (row.myBalanceChange < 0) {
+        final proceeds = -row.myBalanceChange * row.fiatPrice.value;
+        final cost = proceeds - (row.profitLoss - previous);
+        costs.add(Point(row.timestamp.millisecondsSinceEpoch.toDouble(), cost));
+      }
+      previous = row.profitLoss;
+    }
+    return costs;
+  }
+
   ChartData toChartData() {
     return map((ProfitLoss profitLoss) {
       return Point<double>(

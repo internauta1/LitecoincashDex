@@ -1,5 +1,7 @@
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
+import 'confirm_bot_start.dart';
+import 'package:web_dex/services/dex_network/network_session.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:komodo_ui_kit/komodo_ui_kit.dart';
 import 'package:web_dex/bloc/market_maker_bot/market_maker_bot/market_maker_bot_bloc.dart';
@@ -95,7 +97,8 @@ class _MarketMakerBotOrdersListState extends State<MarketMakerBotOrdersList> {
                             textStyle: const TextStyle(fontSize: 12),
                             onPressed:
                                 botState.isUpdating ||
-                                    state.makerBotOrders.isEmpty
+                                    (state.makerBotOrders.isEmpty &&
+                                        !(originalBotEnabled && botState.isRunning))
                                 ? null
                                 : botState.isRunning
                                 ? _onStopBotPressed
@@ -109,7 +112,7 @@ class _MarketMakerBotOrdersListState extends State<MarketMakerBotOrdersList> {
                             textStyle: const TextStyle(fontSize: 12),
                             onPressed:
                                 botState.isUpdating ||
-                                    !botState.isRunning ||
+                                    (originalBotEnabled ? botState.isRunning : !botState.isRunning) ||
                                     state.makerBotOrders.isEmpty
                                 ? null
                                 : () => widget.onCancelAll?.call(
@@ -154,7 +157,7 @@ class _MarketMakerBotOrdersListState extends State<MarketMakerBotOrdersList> {
                                 color: const Color.fromRGBO(234, 234, 234, 1),
                               ),
                               textStyle: const TextStyle(fontSize: 12),
-                              onPressed: botState.isUpdating
+                              onPressed: botState.isUpdating || (originalBotEnabled && botState.isRunning)
                                   ? null
                                   : () => widget.onEdit?.call(pair),
                             ),
@@ -167,7 +170,7 @@ class _MarketMakerBotOrdersListState extends State<MarketMakerBotOrdersList> {
                                 color: const Color.fromRGBO(234, 234, 234, 1),
                               ),
                               textStyle: const TextStyle(fontSize: 12),
-                              onPressed: botState.isUpdating
+                              onPressed: botState.isUpdating || (originalBotEnabled && botState.isRunning)
                                   ? null
                                   : () => widget.onCancel?.call(pair),
                             ),
@@ -194,9 +197,7 @@ class _MarketMakerBotOrdersListState extends State<MarketMakerBotOrdersList> {
   }
 
   void _onStartBotPressed() {
-    context.read<MarketMakerBotBloc>().add(
-      const MarketMakerBotStartRequested(),
-    );
+    confirmBotStart(context, context.read<MarketMakerOrderListBloc>().state.makerBotOrders);
   }
 
   void _onSortChange(SortData<MarketMakerBotOrderListType> sortData) {

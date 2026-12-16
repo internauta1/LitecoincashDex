@@ -9,6 +9,8 @@ import 'package:web_dex/bloc/taker_form/taker_bloc.dart';
 import 'package:web_dex/blocs/maker_form_bloc.dart';
 import 'package:web_dex/blocs/orderbook_bloc.dart';
 import 'package:web_dex/services/dex_network/network_session.dart';
+import 'package:web_dex/services/dex_network/network_operations.dart'
+    show MarketBotActive, SecondaryMarketUnavailable;
 import 'package:web_dex/views/dex/trading_network_selector.dart';
 
 class _Auth extends Mock implements AuthBloc {}
@@ -74,6 +76,8 @@ void main() {
       ),
     );
     expect(find.text('DEX network'), findsNothing);
+    expect(find.textContaining('TESTNET DOC'), findsNothing);
+    expect(find.textContaining('Stop the bot'), findsNothing);
     Rect button(String name) => tester.getRect(
       find
           .ancestor(
@@ -135,6 +139,24 @@ void main() {
         await tester.pumpAndSettle();
         expect(session.network, DexNetwork.komodo);
         expect(find.text('existing form'), findsOneWidget);
+        verify(() => maker.clear()).called(1);
+        verify(() => book.resetNetwork()).called(1);
+        session.transition = (_) async {
+          if (signedIn) throw MarketBotActive();
+          throw const SecondaryMarketUnavailable();
+        };
+        await tester.tap(find.text('GLEEC 6133'));
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining(
+            signedIn ? 'Stop the bot' : 'GLEEC 6133 is unavailable',
+          ),
+          findsOneWidget,
+        );
+        expect(session.network, DexNetwork.komodo);
+        expect(session.ready, isTrue);
+        verifyNever(() => maker.clear());
+        verifyNever(() => book.resetNetwork());
         await tester.pumpWidget(const SizedBox.shrink());
         session.dispose();
       },
@@ -166,7 +188,7 @@ void main() {
       await tester.pump();
       expect(calls, 0);
       expect(session.network, DexNetwork.komodo);
-      expect(find.textContaining('Log out before changing'), findsOneWidget);
+      expect(find.textContaining('finish connecting'), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
       session.dispose();
     },

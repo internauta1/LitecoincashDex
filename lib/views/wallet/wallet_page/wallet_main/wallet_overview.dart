@@ -181,10 +181,13 @@ class _WalletOverviewState extends State<WalletOverview> {
               height: _desktopCaptionHeight,
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: Text(
-                  '${LocaleKeys.allTimeInvestment.tr()}$coverage',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    '${LocaleKeys.allTimeInvestment.tr()}$coverage',
+                    maxLines: 1,
+                  ),
                 ),
               ),
             ),
@@ -222,10 +225,13 @@ class _WalletOverviewState extends State<WalletOverview> {
               height: _desktopCaptionHeight,
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: Text(
-                  '${LocaleKeys.allTimeProfit.tr()}$coverage',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    '${LocaleKeys.allTimeProfit.tr()}$coverage',
+                    maxLines: 1,
+                  ),
                 ),
               ),
             ),

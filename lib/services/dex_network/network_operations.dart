@@ -1,6 +1,10 @@
 import 'token_swap_guard.dart';
 import 'package:komodo_defi_framework/komodo_defi_framework.dart';
 
+class MarketBotActive extends StateError {
+  MarketBotActive() : super('Stop the bot before switching networks.');
+}
+
 class SecondaryMarketUnavailable implements Exception {
   const SecondaryMarketUnavailable();
 }

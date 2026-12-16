@@ -31,17 +31,19 @@ KomodoDefiSdk createTradingSdk({
   );
   final original = createKdfOperations(hostConfig: host, logCallback: onLog);
   final originalStreams = WindowsKdfEndpoint.streams[host]!;
-  const publicDual = bool.fromEnvironment('LCC_NEXT_WINDOWS_8762') &&
+  const publicDual =
+      bool.fromEnvironment('LCC_NEXT_WINDOWS_8762') &&
       bool.fromEnvironment('LCC_NEXT_DUAL_NETWORK') &&
       !bool.fromEnvironment('LCC_NEXT_ISOLATED');
   const manual =
       bool.fromEnvironment('LCC_NEXT_DUAL_MANUAL') &&
       bool.fromEnvironment('LCC_NEXT_PRIVATE_MANUAL_TEST') &&
       !bool.fromEnvironment('LCC_NEXT_WALLET_ONLY_TEST');
-  const parallel = publicDual ||
+  const parallel =
+      publicDual ||
       bool.fromEnvironment('LCC_NEXT_ISOLATED') &&
-      (manual || bool.fromEnvironment('LCC_NEXT_WALLET_ONLY_TEST')) &&
-      !bool.fromEnvironment('LCC_NEXT_FULL_TEST');
+          (manual || bool.fromEnvironment('LCC_NEXT_WALLET_ONLY_TEST')) &&
+          !bool.fromEnvironment('LCC_NEXT_FULL_TEST');
   final secondaryHost = parallel
       ? LocalConfig(
           https: false,
@@ -80,9 +82,12 @@ KomodoDefiSdk createTradingSdk({
         }
         return EthWithTokensActivationParams.fromJson(entry).toRpcParams();
       },
+      testMarket: manual && const bool.fromEnvironment('LCC_NEXT_DOC_TRIAL'),
+      nativeBot: originalBotEnabled,
       reviewedManualOrder: (manual || publicDual)
           ? DexNetworkSession.instance.reviewedHere
           : null,
+      onMarketDiagnostic: onLog,
       onStartupDuration: (network, elapsed) => onLog(
         'market startup netid=${network.netId} elapsed_ms=${elapsed.inMilliseconds}',
       ),
@@ -98,6 +103,7 @@ KomodoDefiSdk createTradingSdk({
       onLog: onLog,
     );
     DexNetworkSession.instance
+      ..botReserved = (() => transport.botReserved)
       ..parallel = true
       ..transition = transport.select
       ..warmup = null;

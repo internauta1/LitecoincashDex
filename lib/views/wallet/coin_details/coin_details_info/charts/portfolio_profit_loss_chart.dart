@@ -1,3 +1,5 @@
+import 'package:web_dex/bloc/cex_market_data/common/chart_period.dart';
+import 'history_notice.dart';
 import 'package:dragon_charts_flutter/dragon_charts_flutter.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
@@ -41,48 +43,18 @@ class PortfolioProfitLossChartState extends State<PortfolioProfitLossChart> {
   String? get walletId =>
       RepositoryProvider.of<AuthBloc>(context).state.currentUser?.walletId.name;
 
-  List<ChartData> _buildChartDataForSelectedPeriod({
-    required List<ChartData> sourceData,
-    required double minChartExtent,
-    required double maxChartExtent,
-  }) {
-    if (sourceData.isEmpty) {
-      return List.empty();
-    }
-
-    ChartData? boundaryPoint;
-    final filteredChartData = <ChartData>[];
-
-    for (final point in sourceData) {
-      if (point.x < minChartExtent) {
-        boundaryPoint = point;
-        continue;
-      }
-
-      if (point.x > maxChartExtent) {
-        break;
-      }
-
-      filteredChartData.add(point);
-    }
-
-    if (boundaryPoint != null) {
-      filteredChartData.insert(0, boundaryPoint);
-    }
-
-    if (filteredChartData.isNotEmpty) {
-      filteredChartData.add(
-        ChartData(x: maxChartExtent, y: filteredChartData.last.y),
-      );
-    }
-
-    return filteredChartData;
-  }
-
   @override
   Widget build(BuildContext context) {
     return BlocBuilder<ProfitLossBloc, ProfitLossState>(
       builder: (BuildContext context, ProfitLossState state) {
+        if (state is ProfitLossLoadFailure && state.issues.isNotEmpty) {
+          return HistoryNotice(
+            issues: state.issues,
+            profit: true,
+            hasResponses: state.hasResponses,
+            retry: () => _reload(state.selectedPeriod),
+          );
+        }
         if (state is ProfitLossLoadFailure) {
           return Center(
             child: Column(
@@ -112,37 +84,34 @@ class PortfolioProfitLossChartState extends State<PortfolioProfitLossChart> {
         }
         final (dateAxisLabelCount, dateAxisLabelFormat) =
             PriceChartPage.dateAxisLabelCountFormat(state.selectedPeriod);
-        final minChartExtent = DateTime.now()
-            .subtract(state.selectedPeriod)
-            .millisecondsSinceEpoch
-            .toDouble();
-        final maxChartExtent = DateTime.now().millisecondsSinceEpoch.toDouble();
-
         final isSuccess = state is PortfolioProfitLossChartLoadSuccess;
-        final isUpdating =
-            state is PortfolioProfitLossChartLoadSuccess && state.isUpdating;
-        final List<ChartData> sourceData = isSuccess
-            ? state.profitLossChart
-                  .map((point) => ChartData(x: point.x.toDouble(), y: point.y))
-                  .toList()
-            : List.empty();
-        final List<ChartData> chartData = _buildChartDataForSelectedPeriod(
-          sourceData: sourceData,
-          minChartExtent: minChartExtent,
-          maxChartExtent: maxChartExtent,
+        final isUpdating = isSuccess && state.isUpdating;
+        final window = ChartPeriod(
+          isSuccess ? state.profitLossChart : const [],
+          state.selectedPeriod,
+          end: DateTime.now(),
+          realized: true,
         );
+        final chartData = window.points
+            .map((p) => ChartData(x: p.x, y: p.y))
+            .toList();
+        final basis = isSuccess ? window.realizedBasis(state.costs) : null;
+        final realized = isSuccess ? window.realizedReturn(state.costs) : null;
+        final inactive =
+            isSuccess &&
+            state.missingAssets.isEmpty &&
+            window.hasNoRealizedActivity(state.costs);
+        final totalValue = window.change ?? double.nan;
+        // Render the same change shown in the header, relative to the opening ledger.
+        final opening = chartData.isEmpty ? 0.0 : chartData.first.y;
+        final changes = chartData
+            .map((p) => ChartData(x: p.x, y: p.y - opening))
+            .toList();
+        final flat = changes.isNotEmpty && changes.every((p) => p.y == 0);
 
-        final double rawTotalValue = isSuccess ? state.totalValue : 0.0;
-        final double totalValue = rawTotalValue.isFinite ? rawTotalValue : 0.0;
-        final double rawPercentageIncrease = isSuccess
-            ? state.percentageIncrease
-            : 0.0;
-        final double percentageIncrease = rawPercentageIncrease.isFinite
-            ? rawPercentageIncrease
-            : 0.0;
-        final bool hasValidTotal = isSuccess && rawTotalValue.isFinite;
+        final hasValidTotal = totalValue.isFinite;
         final formattedValue = hasValidTotal
-            ? '${totalValue >= 0 ? '+' : '-'}${NumberFormat.currency(symbol: '\$', decimalDigits: 2).format(totalValue)}'
+            ? '${totalValue >= 0 ? '+' : '-'}${NumberFormat.currency(symbol: '\$', decimalDigits: 2).format(totalValue.abs())}'
             : '--';
 
         return Card(
@@ -155,6 +124,17 @@ class PortfolioProfitLossChartState extends State<PortfolioProfitLossChart> {
             padding: const EdgeInsets.all(16),
             child: Column(
               children: [
+                if (state is PortfolioProfitLossChartLoadSuccess &&
+                    (state.missingAssets.isNotEmpty ||
+                        state.savedAssets.isNotEmpty))
+                  HistoryNotice(
+                    issues: state.missingAssets,
+                    saved: state.savedAssets,
+                    profit: true,
+                    hasResponses: true,
+                    hasChart: true,
+                    retry: () => _reload(state.selectedPeriod),
+                  ),
                 MarketChartHeaderControls(
                   title: Text(
                     _singleCoinOrNull?.name == null
@@ -172,7 +152,7 @@ class PortfolioProfitLossChartState extends State<PortfolioProfitLossChart> {
                   selectedCoinId: _singleCoinOrNull?.abbr,
                   onCoinSelected: _isCoinPage ? null : _showSpecificCoin,
                   centreAmount: totalValue,
-                  percentageIncrease: percentageIncrease,
+                  percentageIncrease: inactive ? 0.0 : realized,
                   selectedPeriod: state.selectedPeriod,
                   onPeriodChanged: (selected) {
                     if (selected != null) {
@@ -184,7 +164,21 @@ class PortfolioProfitLossChartState extends State<PortfolioProfitLossChart> {
                     }
                   },
                 ),
-                const Gap(16),
+                if (isSuccess && chartData.isNotEmpty)
+                  Text(
+                    inactive
+                        ? (state.savedAssets.isEmpty
+                              ? 'No outgoing transactions in this period'
+                              : 'No outgoing transactions in saved history for this period')
+                        : realized == null
+                        ? 'No comparable cost basis in this period'
+                        : 'Estimated FIFO cost: ${NumberFormat.currency(symbol: r"$", decimalDigits: 2).format(basis!)}  |  Realized change: $formattedValue',
+                    style: Theme.of(context).textTheme.bodySmall,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  )
+                else
+                  const Gap(16),
                 Expanded(
                   child: isSuccess && chartData.isEmpty
                       ? const Center(
@@ -197,24 +191,33 @@ class PortfolioProfitLossChartState extends State<PortfolioProfitLossChart> {
                           key: ValueKey<String>(
                             'portfolio_profit_loss_chart_${state.selectedPeriod.inMilliseconds}',
                           ),
-                          rangeExtent: const ChartExtent.tight(),
+                          rangeExtent: flat
+                              ? ChartExtent.withBounds(min: -0.02, max: 0.02)
+                              : const ChartExtent.tight(),
                           elements: [
                             ChartDataSeries(
-                              data: chartData,
+                              data: changes,
                               color:
                                   (_isSingleCoinSelected
                                       ? getCoinColor(_singleCoinOrNull!.abbr)
                                       : null) ??
                                   Theme.of(context).colorScheme.primary,
                             ),
-                            ChartGridLines(isVertical: false, count: 5),
+                            ChartGridLines(
+                              isVertical: false,
+                              count: flat ? 4 : 5,
+                            ),
                             ChartAxisLabels(
                               isVertical: true,
-                              count: 5,
-                              labelBuilder: (value) =>
-                                  NumberFormat.compactSimpleCurrency(
-                                    locale: 'en_US',
-                                  ).format(value),
+                              count: flat ? 4 : 5,
+                              labelBuilder: (value) => flat
+                                  ? NumberFormat.simpleCurrency(
+                                      locale: 'en_US',
+                                      decimalDigits: 2,
+                                    ).format(value.abs() < 0.005 ? 0 : value)
+                                  : NumberFormat.compactSimpleCurrency(
+                                      locale: 'en_US',
+                                    ).format(value),
                             ),
                             ChartAxisLabels(
                               isVertical: false,
@@ -244,8 +247,8 @@ class PortfolioProfitLossChartState extends State<PortfolioProfitLossChart> {
                             );
                           },
                           domainExtent: ChartExtent.withBounds(
-                            min: minChartExtent,
-                            max: maxChartExtent,
+                            min: window.startMs,
+                            max: window.endMs,
                           ),
                         ),
                 ),
@@ -311,7 +314,7 @@ class _PortfolioProfitLossTooltip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final adjective = portfolioValue > 0 ? '+' : '-';
+    final adjective = portfolioValue >= 0 ? '+' : '-';
     return ChartTooltipContainer(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -324,7 +327,7 @@ class _PortfolioProfitLossTooltip extends StatelessWidget {
           Text(
             '$adjective${NumberFormat.currency(symbol: '\$', decimalDigits: 2).format(portfolioValue.abs())}',
             style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              color: portfolioValue > 0
+              color: portfolioValue >= 0
                   ? Colors.green
                   : Theme.of(context).colorScheme.error,
               fontWeight: FontWeight.w600,

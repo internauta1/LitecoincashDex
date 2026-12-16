@@ -203,8 +203,8 @@ void main() {
           () => sdk.waitForEnabledAssetsToPassThreshold({coin.id}),
         ).thenAnswer((_) async => true);
         when(
-          () => profit.getProfitLoss(coin.id, 'USDT', wallet),
-        ).thenAnswer((_) async => []);
+          () => profit.recentChart(coin.id, 'USDT', wallet),
+        ).thenAnswer((_) async => null);
         final started = Completer<void>();
         final fresh = Completer<List<ProfitLoss>>();
         when(

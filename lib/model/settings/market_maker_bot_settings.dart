@@ -21,8 +21,10 @@ class MarketMakerBotSettings extends Equatable {
   /// empty or zero.
   factory MarketMakerBotSettings.initial() {
     return MarketMakerBotSettings(
-      isMMBotEnabled: false,
-      saveOrdersBetweenLaunches: true,
+      isMMBotEnabled: const bool.fromEnvironment("LCC_NEXT_DOC_TRIAL"),
+      saveOrdersBetweenLaunches: !const bool.fromEnvironment(
+        "LCC_NEXT_DOC_TRIAL",
+      ),
       botRefreshRate: 60,
       tradeCoinPairConfigs: const [],
       messageServiceConfig: null,

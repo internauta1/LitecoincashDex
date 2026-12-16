@@ -1,3 +1,4 @@
+import 'package:web_dex/services/dex_network/market_quotes.dart';
 import 'package:web_dex/services/dex_network/network_session.dart';
 import 'dart:async';
 
@@ -7,10 +8,14 @@ import 'package:komodo_defi_sdk/komodo_defi_sdk.dart'
     show KomodoDefiSdk, OrderbookEvent;
 import 'package:komodo_defi_types/komodo_defi_types.dart';
 import 'package:web_dex/blocs/bloc_base.dart';
+import 'package:web_dex/blocs/trading_entities_bloc.dart';
+import 'package:web_dex/model/my_orders/my_order.dart';
 import 'package:web_dex/shared/utils/utils.dart';
 
 class OrderbookBloc implements BlocBase {
-  OrderbookBloc({required KomodoDefiSdk sdk}) : _sdk = sdk {
+  OrderbookBloc({required KomodoDefiSdk sdk, TradingEntitiesBloc? trading})
+      : _sdk = sdk, _trading = trading {
+    _orderChanges = trading?.outMyOrders.listen((_) => _pruneCancelled());
     _timer = Timer.periodic(
       _fallbackPollingInterval,
       (_) => _track(_updateOrderbooks()),
@@ -21,6 +26,41 @@ class OrderbookBloc implements BlocBase {
   static const Duration _streamStaleTimeout = Duration(seconds: 20);
 
   final KomodoDefiSdk _sdk;
+  final TradingEntitiesBloc? _trading;
+  StreamSubscription<List<MyOrder>>? _orderChanges;
+
+  OrderbookResponse _visible(OrderbookResponse book) {
+    final trading = _trading;
+    if (trading == null) return book;
+    bool cancelled(OrderInfo entry) => trading.wasCancelled(entry.uuid);
+    if (!book.asks.any(cancelled) && !book.bids.any(cancelled)) return book;
+    final asks = book.asks.where((entry) => !cancelled(entry)).toList();
+    final bids = book.bids.where((entry) => !cancelled(entry)).toList();
+    return OrderbookResponse(
+      mmrpc: book.mmrpc,
+      base: book.base,
+      rel: book.rel,
+      bids: bids,
+      asks: asks,
+      numBids: book.numBids - (book.bids.length - bids.length),
+      numAsks: book.numAsks - (book.asks.length - asks.length),
+      timestamp: book.timestamp,
+    );
+  }
+
+  void _pruneCancelled() {
+    if (_disposed) return;
+    for (final subscription in _subscriptions.values) {
+      final current = subscription.initialData?.response;
+      if (current == null) continue;
+      final visible = _visible(current);
+      if (identical(current, visible)) continue;
+      final next = OrderbookResult(response: visible);
+      subscription.initialData = next;
+      subscription.sink.add(next);
+    }
+  }
+
   Timer? _timer;
   bool _disposed = false;
   Future<void>? _disposal;
@@ -42,6 +82,7 @@ class OrderbookBloc implements BlocBase {
   Future<void> _disposeInOrder() async {
     _disposed = true;
     _timer?.cancel();
+    await _orderChanges?.cancel();
     while (_pending.isNotEmpty) {
       await Future.wait(_pending.toList());
     }
@@ -210,7 +251,7 @@ class OrderbookBloc implements BlocBase {
 
     try {
       final response = _mapStreamEventToResponse(event);
-      final result = OrderbookResult(response: response);
+      final result = OrderbookResult(response: _visible(response));
       subscription.initialData = result;
       subscription.lastUpdateAt = DateTime.now();
       subscription.sink.add(result);
@@ -231,6 +272,7 @@ class OrderbookBloc implements BlocBase {
     if (subscription == null || subscription.fetching) return;
     subscription.fetching = true;
 
+    final previous = subscription.initialData;
     final List<String> coins = pair.split('/');
 
     try {
@@ -238,12 +280,25 @@ class OrderbookBloc implements BlocBase {
           .orderbook(base: coins[0], rel: coins[1]);
       if (_disposed || !identical(_subscriptions[pair], subscription)) return;
 
-      final result = OrderbookResult(response: response);
+      if (!identical(previous, subscription.initialData)) return;
+      final result = OrderbookResult(response: _visible(response));
       subscription.initialData = result;
       subscription.lastUpdateAt = DateTime.now();
       subscription.sink.add(result);
     } catch (e, s) {
-      if (_disposed || !identical(_subscriptions[pair], subscription)) return;
+      if (_disposed ||
+          !identical(_subscriptions[pair], subscription) ||
+          !identical(previous, subscription.initialData))
+        return;
+      if (e is MarketPeersUnavailable) {
+        final result = OrderbookResult(
+          error: e.toString(),
+          waitingForPeers: true,
+        );
+        subscription.initialData = result;
+        subscription.sink.add(result);
+        return;
+      }
       log(
         // Exception message can contain RPC pass, so avoid displaying it and logging it
         'Unexpected orderbook error for pair $pair',
@@ -322,7 +377,13 @@ class OrderbookSubscription {
 }
 
 class OrderbookResult {
-  const OrderbookResult({this.response, this.error});
+  const OrderbookResult({
+    this.response,
+    this.error,
+    this.waitingForPeers = false,
+  });
+
+  final bool waitingForPeers;
 
   final OrderbookResponse? response;
   final String? error;

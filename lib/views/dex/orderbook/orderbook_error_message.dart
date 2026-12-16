@@ -8,9 +8,11 @@ class OrderbookErrorMessage extends StatefulWidget {
     this.errorMessage, {
     Key? key,
     required this.onReloadClick,
+    this.waitingForPeers = false,
   }) : super(key: key);
 
   final String errorMessage;
+  final bool waitingForPeers;
   final VoidCallback onReloadClick;
 
   @override
@@ -25,6 +27,23 @@ class _OrderbookErrorMessageState extends State<OrderbookErrorMessage> {
     final String error = widget.errorMessage;
     if (error.isEmpty) return const SizedBox.shrink();
 
+    if (widget.waitingForPeers) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(error),
+          const SizedBox(height: 8),
+          UiSimpleButton(
+            onPressed: widget.onReloadClick,
+            child: Text(
+              LocaleKeys.reloadButtonText.tr(),
+              style: const TextStyle(fontSize: 12),
+            ),
+          ),
+        ],
+      );
+    }
     return Center(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

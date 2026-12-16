@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:web_dex/bloc/cex_market_data/common/session_portfolio.dart';
 import 'package:app_theme/app_theme.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/gestures.dart';
@@ -66,6 +67,45 @@ class _WalletMainState extends State<WalletMain> with TickerProviderStateMixin {
   late final Stopwatch _walletListStopwatch;
   bool _walletHalfLogged = false;
   int _walletDataGeneration = 0;
+  final _observations = SessionPortfolio();
+  Timer? _sampleTimer;
+
+  void _startSampling(String walletId, int generation, KomodoDefiSdk sdk) {
+    _sampleTimer?.cancel();
+    _observations.clear();
+    void sample() {
+      if (!mounted ||
+          generation != _walletDataGeneration ||
+          context.read<AuthBloc>().state.currentUser?.wallet.id != walletId) {
+        return;
+      }
+      final state = context.read<CoinsBloc>().state;
+      final values = <String, double>{};
+      final reasons = <String, String>{};
+      for (final coin in state.walletCoins.values) {
+        if (coin.isTestCoin) continue;
+        final balance = sdk.balances.lastKnown(coin.id)?.spendable.toDouble();
+        final price = SessionPortfolio.quote(
+          coin.abbr,
+          state.getPriceForAsset(coin.id)?.price?.toDouble(),
+          (key) => state.prices[key]?.price?.toDouble(),
+        );
+        final value = SessionPortfolio.usd(balance, price);
+        if (value != null) {
+          values[coin.abbr] = value;
+        } else {
+          reasons[coin.abbr] =
+              balance == null || !balance.isFinite || balance < 0
+              ? 'balance unavailable'
+              : 'USD price unavailable';
+        }
+      }
+      _observations.record(DateTime.now(), values, reasons: reasons);
+    }
+
+    sample();
+    _sampleTimer = Timer.periodic(SessionPortfolio.interval, (_) => sample());
+  }
 
   void _initTabController(bool authenticated) {
     _tabController = TabController(length: authenticated ? 3 : 2, vsync: this)
@@ -103,6 +143,8 @@ class _WalletMainState extends State<WalletMain> with TickerProviderStateMixin {
 
   @override
   void dispose() {
+    _sampleTimer?.cancel();
+    _observations.dispose();
     _walletDataGeneration++;
     _walletSubscription?.cancel();
     _popupDispatcher?.close();
@@ -226,6 +268,7 @@ class _WalletMainState extends State<WalletMain> with TickerProviderStateMixin {
     // balance updated.
     // TODO: update to event-based approach based on soon-to-be-implemented
     // balance events from the SDK
+    _startSampling(walletId, generation, sdk);
     final walletCoins = await sdk.getWalletCoins();
     if (!mounted ||
         generation != _walletDataGeneration ||
@@ -262,6 +305,8 @@ class _WalletMainState extends State<WalletMain> with TickerProviderStateMixin {
   }
 
   void _clearWalletData() {
+    _sampleTimer?.cancel();
+    _observations.clear();
     _walletDataGeneration++;
     final portfolioGrowthBloc = context.read<PortfolioGrowthBloc>();
     final profitLossBloc = context.read<ProfitLossBloc>();
@@ -360,7 +405,19 @@ class _WalletMainState extends State<WalletMain> with TickerProviderStateMixin {
                 child: SizedBox(
                   width: double.infinity,
                   height: 340,
-                  child: PortfolioGrowthChart(initialCoins: walletCoins),
+                  child: ListenableBuilder(
+                    listenable: _observations,
+                    builder: (context, _) => PortfolioGrowthChart(
+                      initialCoins: walletCoins,
+                      observations: _observations,
+                      owner: context
+                          .read<AuthBloc>()
+                          .state
+                          .currentUser
+                          ?.wallet
+                          .id,
+                    ),
+                  ),
                 ),
               );
             },

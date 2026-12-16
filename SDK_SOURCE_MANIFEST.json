@@ -4169,7 +4169,7 @@
   },
   {
     "path": "sdk/packages/komodo_defi_framework/lib/src/operations/kdf_operations_local_executable.dart",
-    "sha256": "7512A797B37633E4B2B0AFA320B22D3FC56C414F5832202EEE64ABC48995545A"
+    "sha256": "88CDE9256C8EB8A476CF658E32D754E1A91B1AB486FFB3D628D004AA2AA6214D"
   },
   {
     "path": "sdk/packages/komodo_defi_framework/lib/src/operations/kdf_operations_native.dart",

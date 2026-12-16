@@ -1,3 +1,5 @@
+import 'package:web_dex/services/dex_network/network_session.dart';
+import 'package:web_dex/services/dex_network/native_bot_guard.dart';
 import 'package:web_dex/bloc/market_maker_bot/market_maker_bot/market_maker_bot_method.dart';
 import 'package:web_dex/bloc/market_maker_bot/market_maker_bot/market_maker_bot_status.dart';
 import 'package:web_dex/bloc/settings/settings_repository.dart';
@@ -24,10 +26,20 @@ class MarketMakerBotRepository {
   /// Throws an [ArgumentError] if the request fails.
   Future<void> start({
     required int botId,
+    List<TradeCoinPairConfig>? reviewedPairs,
     int retries = 10,
     Duration delay = const Duration(milliseconds: 2000),
   }) async {
     final requestParams = await loadStoredConfig();
+    if (originalBotEnabled) {
+      final cfg = requestParams.tradeCoinPairs!;
+      if (reviewedPairs == null || reviewedPairs.isEmpty ||
+          reviewedPairs.length != cfg.values.where((p) => p.enable).length ||
+          reviewedPairs.map((p)=>p.name).toSet().length != reviewedPairs.length ||
+          reviewedPairs.any((p) => !p.enable || cfg[p.name] != p)) {
+        throw const BotCheckFailed('Pairs changed or filtered. Show all pairs and review them before starting.');
+      }
+    }
     final request = MarketMakerBotRequest(
       id: botId,
       method: MarketMakerBotMethod.start.value,
@@ -157,6 +169,9 @@ class MarketMakerBotRepository {
   Future<MarketMakerBotParameters> loadStoredConfig() async {
     final settings = await _settingsRepository.loadSettings();
     final mmSettings = settings.marketMakerBotSettings;
+    if (originalBotEnabled && !mmSettings.isMMBotEnabled) {
+      throw StateError('Enable Trading Bot in General settings.');
+    }
     final tradePairs = {
       for (final tradePair in mmSettings.tradeCoinPairConfigs)
         tradePair.name: tradePair,
@@ -182,28 +197,38 @@ class MarketMakerBotRepository {
       throw ArgumentError('No trade pairs configured');
     }
 
+    if (originalBotEnabled || const bool.fromEnvironment('LCC_NEXT_DOC_TRIAL')) {
+      final session = DexNetworkSession.instance;
+      if (originalBotEnabled && !session.botSessionValid) {
+        throw StateError('The wallet session changed.');
+      }
+      await session.submitReviewed(
+        session.generation,
+        () => _mm2Api.startStopMarketMakerBot(request),
+        method: request.method,
+      );
+      return;
+    }
+    if (retries <= 0) throw ArgumentError.value(retries, 'retries');
     while (retries > 0) {
       try {
         await _mm2Api.startStopMarketMakerBot(request);
         break;
       } catch (e, s) {
-        if (retries <= 0) {
-          rethrow;
-        }
-
         if (e is RpcException) {
           if (request.method == MarketMakerBotMethod.start.value &&
               e.error.errorType == RpcErrorType.alreadyStarted) {
             log('Market maker bot already started', isError: true).ignore();
             return;
           } else if (request.method == MarketMakerBotMethod.stop.value &&
-                  e.error.errorType == RpcErrorType.alreadyStopped ||
-              e.error.errorType == RpcErrorType.alreadyStopping) {
+              (e.error.errorType == RpcErrorType.alreadyStopped ||
+                  e.error.errorType == RpcErrorType.alreadyStopping)) {
             log('Market maker bot already stopped', isError: true).ignore();
             return;
           }
         }
 
+        if (retries <= 1) rethrow;
         log(
           'Failed to start market maker bot. Retrying in $delay ms',
           isError: true,
@@ -253,6 +278,12 @@ class MarketMakerBotRepository {
   }
 
   void _assertTradePairAllowed(TradeCoinPairConfig tradePair) {
+    if (const bool.fromEnvironment('LCC_NEXT_DOC_TRIAL') &&
+        !((tradePair.baseCoinId == 'DOC' && tradePair.relCoinId == 'MARTY') ||
+            (tradePair.baseCoinId == 'MARTY' &&
+                tradePair.relCoinId == 'DOC'))) {
+      throw ArgumentError('Use DOC/MARTY in this test wallet.');
+    }
     if (!canTradeAssetPair(tradePair.baseCoinId, tradePair.relCoinId)) {
       throw ArgumentError(
         'Wallet-only assets cannot be used by the market maker bot.',

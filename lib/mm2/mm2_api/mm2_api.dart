@@ -1,3 +1,4 @@
+import 'package:web_dex/services/dex_network/market_quotes.dart';
 import 'package:rational/rational.dart';
 import 'package:web_dex/services/dex_network/market_address.dart';
 import 'package:web_dex/services/dex_network/network_session.dart';
@@ -223,6 +224,17 @@ class Mm2Api {
   }
 
   Future<Map<String, dynamic>?> getBestOrders(BestOrdersRequest request) async {
+    // Dual KDF sessions retry only peer failures in the original network.
+    // Retrying here could query a different network after the user switches.
+    if (DexNetworkSession.instance.parallel) {
+      try {
+        return await _mm2.call(request);
+      } on MarketPeersUnavailable catch (failure) {
+        return {'error_type': 'P2PError', 'error': failure.toString()};
+      } catch (_) {
+        return {'error': 'Could not load market offers.'};
+      }
+    }
     try {
       final Map<String, dynamic>? response = await retry(
         () async {

@@ -78,28 +78,9 @@ class _ExpandableCoinListItemState extends State<ExpandableCoinListItem> {
 
   @override
   Widget build(BuildContext context) {
-    final hasAddresses = widget.pubkeys?.keys.isNotEmpty ?? false;
     final hideBalances = context.select(
       (SettingsBloc bloc) => bloc.state.hideBalances,
     );
-    final sortedAddresses = hasAddresses
-        ? (List.of(
-            widget.pubkeys!.keys,
-          )..sort((a, b) => b.balance.spendable.compareTo(a.balance.spendable)))
-        : null;
-    final children = sortedAddresses != null
-        ? sortedAddresses
-              .map(
-                (pubkey) => _AddressRow(
-                  pubkey: pubkey,
-                  coin: widget.coin,
-                  onTap: widget.onTap,
-                  hideBalances: hideBalances,
-                ),
-              )
-              .toList()
-        : [SkeletonListTile()];
-
     // Match GroupedAssetTickerItem: 16 horizontal, 16 vertical for both (mobile)
     // For desktop, set vertical padding to achieve 78px height
     final horizontalPadding = 16.0;
@@ -131,7 +112,16 @@ class _ExpandableCoinListItemState extends State<ExpandableCoinListItem> {
       maintainState: true,
       childrenDivider: const Divider(height: 1, indent: 16, endIndent: 16),
       trailing: CoinMoreActionsButton(coin: widget.coin),
-      children: children,
+      children: [
+        if (_isExpanded)
+          _LiveAddresses(
+            key: ValueKey(widget.coin.id),
+            item: widget,
+            hideBalances: hideBalances,
+          )
+        else
+          const SizedBox.shrink(),
+      ],
     );
   }
 
@@ -427,13 +417,91 @@ class _UsdBalanceTextState extends State<_UsdBalanceText> {
   }
 }
 
+bool addressBalancesMatch(AssetPubkeys? keys, BalanceInfo? total) =>
+    keys != null && total != null && keys.balance.spendable == total.spendable;
+
+class _LiveAddresses extends StatefulWidget {
+  const _LiveAddresses({
+    super.key,
+    required this.item,
+    required this.hideBalances,
+  });
+  final ExpandableCoinListItem item;
+  final bool hideBalances;
+
+  @override
+  State<_LiveAddresses> createState() => _LiveAddressesState();
+}
+
+class _LiveAddressesState extends State<_LiveAddresses> {
+  late final Stream<BalanceInfo> balances;
+  late final Stream<AssetPubkeys>? addresses;
+
+  @override
+  void initState() {
+    super.initState();
+    final sdk = context.sdk;
+    final id = widget.item.coin.id;
+    final asset = sdk.assets.available[id];
+    balances = sdk.balances.watchBalance(id);
+    addresses = asset == null
+        ? null
+        : sdk.pubkeys.watchPubkeys(asset, activateIfNeeded: false);
+  }
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<BalanceInfo>(
+    stream: balances,
+    builder: (context, balance) => StreamBuilder<AssetPubkeys>(
+      stream: addresses,
+      builder: (context, snapshot) {
+        final item = widget.item;
+        final keys = snapshot.data ?? item.pubkeys;
+        if (keys == null || keys.assetId != item.coin.id || keys.isEmpty) {
+          if (snapshot.hasError || addresses == null) {
+            return const Text('Addresses unavailable');
+          }
+          return SkeletonListTile();
+        }
+        final ready =
+            snapshot.connectionState == ConnectionState.active &&
+            balance.connectionState == ConnectionState.active &&
+            addressBalancesMatch(snapshot.data, balance.data);
+        final rows = List.of(keys.keys)
+          ..sort((a, b) => b.balance.spendable.compareTo(a.balance.spendable));
+        return Column(
+          children: [
+            if (!ready && !widget.hideBalances)
+              const Text(
+                'Address balances unavailable. Waiting for an update.',
+              ),
+            for (final key in rows) ...[
+              if (key != rows.first)
+                const Divider(height: 1, indent: 16, endIndent: 16),
+              _AddressRow(
+                pubkey: key,
+                coin: item.coin,
+                onTap: item.onTap,
+                hideBalances: widget.hideBalances,
+                ready: ready,
+              ),
+            ],
+          ],
+        );
+      },
+    ),
+  );
+}
+
 class _AddressRow extends StatelessWidget {
   final PubkeyInfo pubkey;
   final Coin coin;
   final bool hideBalances;
   final VoidCallback? onTap;
 
+  final bool ready;
   const _AddressRow({
+    required this.ready,
     required this.pubkey,
     required this.coin,
     required this.hideBalances,
@@ -479,6 +547,8 @@ class _AddressRow extends StatelessWidget {
             Text(
               hideBalances
                   ? '$maskedBalanceText ${coin.abbr}'
+                  : !ready
+                  ? '$kBalancePlaceholder ${coin.abbr}'
                   : '${doubleToString(pubkey.balance.spendable.toDouble())} ${coin.abbr}',
               style: theme.textTheme.bodyMedium?.copyWith(
                 fontWeight: FontWeight.w500,
@@ -490,9 +560,11 @@ class _AddressRow extends StatelessWidget {
               builder: (context, price) {
                 final value = hideBalances
                     ? maskedBalanceText
-                    : price == null
+                    : !ready || price == null
                     ? kBalancePlaceholder
-                    : formatUsdValue(price * pubkey.balance.spendable.toDouble());
+                    : formatUsdValue(
+                        price * pubkey.balance.spendable.toDouble(),
+                      );
                 return Text(
                   ' ($value)',
                   style: theme.textTheme.bodySmall?.copyWith(

@@ -1,5 +1,7 @@
 import 'package:app_theme/app_theme.dart';
 import 'package:flutter/material.dart';
+import 'package:web_dex/services/dex_network/network_session.dart';
+import 'package:web_dex/bloc/market_maker_bot/market_maker_bot/market_maker_bot_bloc.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:web_dex/bloc/dex_tab_bar/dex_tab_bar_bloc.dart';
 import 'package:web_dex/common/screen.dart';
@@ -36,6 +38,21 @@ class MarketMakerBotView extends StatelessWidget {
                       child: MarketMakerBotTabBar(),
                     ),
                   ),
+                  if (originalBotEnabled)
+                    BlocBuilder<MarketMakerBotBloc, MarketMakerBotState>(
+                      builder: (context, bot) {
+                        final market = DexNetworkSession.instance.marketName;
+                        final text = bot.errorMessage ??
+                            (bot.isUpdating ? 'Waiting for the trading engine…'
+                            : bot.isRunning ? 'Stop the bot before changing pairs or networks.'
+                            : 'Confirm saves the pair. Start in Orders trades all enabled pairs on this network.');
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Text('$market  ·  $text', textAlign: TextAlign.center,
+                            style: TextStyle(color: bot.errorMessage == null ? null : Colors.orange)),
+                        );
+                      },
+                    ),
                   const ClockWarningBanner(),
                   Flexible(
                     child: MarketMakerBotTabContentWrapper(

@@ -101,6 +101,99 @@ void main() {
     },
   );
 
+  test(
+    'DOC trial restricts orders and bot to the selected test market',
+    () async {
+      final ui = DexNetworkSession();
+      addTearDown(ui.dispose);
+      sessions = ParallelMarketOperations(
+        first,
+        second,
+        LocalConfig(https: false, port: 17994, rpcPassword: 'fixture'),
+        removeStartupFile: () async {},
+        reviewedManualOrder: ui.reviewedHere,
+        testMarket: true,
+      );
+      ui.transition = sessions.select;
+      final catalogue = [
+        for (final name in ['DOC', 'MARTY', 'LCC', 'LTC'])
+          {
+            'coin': name,
+            'protocol': {'type': 'UTXO'},
+            'derivation_path': "m/44'/141'",
+            'is_testnet': name == 'DOC' || name == 'MARTY',
+          },
+      ];
+      await sessions.kdfMain({...login, 'enable_hd': true, 'coins': catalogue});
+      for (final engine in [first, second]) {
+        when(() => engine.mm2Rpc(any())).thenAnswer(
+          (_) async => {
+            'result': 'ok',
+            'engine': engine == first ? 'first' : 'second',
+          },
+        );
+      }
+      Future<Map<String, dynamic>> send(Map<String, dynamic> request) =>
+          ui.submitReviewed(
+            ui.generation,
+            () => sessions.mm2Rpc(request),
+            method: request['method'] as String,
+          );
+      const order = {'method': 'setprice', 'base': 'DOC', 'rel': 'MARTY'};
+      const start = {
+        'method': 'start_simple_market_maker_bot',
+        'params': {
+          'cfg': {
+            'DOC/MARTY': {'enable': true, 'base': 'DOC', 'rel': 'MARTY'},
+          },
+        },
+      };
+      const stop = {'method': 'stop_simple_market_maker_bot'};
+      for (final n in DexNetwork.values) {
+        await ui.select(n);
+        final destination = n == DexNetwork.komodo ? 'first' : 'second';
+        await expectLater(
+          send({...order, 'base': 'LCC', 'rel': 'LTC'}),
+          throwsStateError,
+        );
+        await expectLater(
+          send({
+            ...start,
+            'params': {
+              'cfg': {
+                'real': {'enable': true, 'base': 'LCC', 'rel': 'LTC'},
+              },
+            },
+          }),
+          throwsStateError,
+        );
+        await expectLater(sessions.mm2Rpc(start), throwsStateError);
+        expect((await send(order))['engine'], destination);
+        expect(
+          (await send({...order, 'method': 'sell'}))['engine'],
+          destination,
+        );
+        expect((await send(start))['engine'], destination);
+        await expectLater(send(order), throwsStateError);
+        await expectLater(
+          sessions.select(
+            n == DexNetwork.komodo ? DexNetwork.gleec : DexNetwork.komodo,
+          ),
+          throwsStateError,
+        );
+        expect((await send(stop))['engine'], destination);
+        expect(
+          (await send({'method': 'cancel_order', 'uuid': 'test'}))['engine'],
+          destination,
+        );
+      }
+      await sessions.kdfStop();
+      catalogue.first['is_testnet'] = false;
+      await sessions.kdfMain({...login, 'enable_hd': true, 'coins': catalogue});
+      await expectLater(send(order), throwsStateError);
+      await expectLater(send(start), throwsStateError);
+    },
+  );
   test('manual HD order reaches only the reviewed engine and method', () async {
     final ui = DexNetworkSession();
     sessions = ParallelMarketOperations(
@@ -126,6 +219,7 @@ void main() {
           'LCC',
           'LCC-segwit',
           'LTC',
+          'LTC-segwit',
           'ETH',
           'VIEW',
         ])
@@ -148,6 +242,29 @@ void main() {
       await ui.select(net);
       final req = {'method': 'setprice', 'base': 'LCC', 'rel': 'LTC'};
       await expectLater(sessions.mm2Rpc(req), throwsStateError);
+      await expectLater(
+        sessions.mm2Rpc({
+          'method': 'start_simple_market_maker_bot',
+          'params': {
+            'cfg': {
+              'LCC/LTC': {
+                'base': 'LCC',
+                'rel': 'LTC',
+                'enable': true,
+                'spread': '1.03',
+                'price_elapsed_validity': 300,
+              },
+            },
+          },
+        }),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'reason',
+            contains('reviewed manual order'),
+          ),
+        ),
+      );
       await expectLater(
         ui.submitReviewed(
           ui.generation,
@@ -203,6 +320,10 @@ void main() {
       expect(quote['engine'], net == DexNetwork.komodo ? 'first' : 'second');
       for (final lcc in ['LCC', 'LCC-segwit']) {
         for (final pair in [
+          (lcc, 'LTC'),
+          ('LTC', lcc),
+          (lcc, 'LTC-segwit'),
+          ('LTC-segwit', lcc),
           ('DASH', lcc),
           (lcc, 'DASH'),
           ('DGB', lcc),
@@ -357,6 +478,148 @@ void main() {
       await expectLater(history, throwsStateError);
     },
   );
+  group('HD registration and dual login', () {
+    const registration = {
+      'wallet_name': 'synthetic',
+      'wallet_password': 'fixture-only',
+      'rpc_password': 'synthetic-primary',
+      'enable_hd': true,
+      'allow_registrations': true,
+      'rpc_local_only': true,
+      'coins': [
+        {
+          'coin': 'DOC',
+          'protocol': {'type': 'UTXO'},
+          'derivation_path': "m/44'/141'",
+          'is_testnet': true,
+        },
+        {
+          'coin': 'MARTY',
+          'protocol': {'type': 'UTXO'},
+          'derivation_path': "m/44'/141'",
+          'is_testnet': true,
+        },
+      ],
+    };
+
+    void respond(
+      _Engine engine, {
+      String hash = 'same-fixture',
+      bool persisted = true,
+    }) {
+      when(() => engine.mm2Rpc(any())).thenAnswer((inv) async {
+        final req = inv.positionalArguments.single as Map;
+        switch (req['method']) {
+          case 'get_wallet_names':
+            return {
+              'result': {
+                'wallet_names': [if (persisted) 'synthetic'],
+                'activated_wallet': 'synthetic',
+              },
+            };
+          case 'get_public_key_hash':
+            return {
+              'result': {'public_key_hash': hash},
+            };
+          default:
+            return {'engine': engine == first ? 'first' : 'second'};
+        }
+      });
+    }
+
+    for (final restoring in [false, true]) {
+      test(
+        'only the persisted HD login reaches GLEEC (restore: $restoring)',
+        () async {
+          final ui = DexNetworkSession();
+          addTearDown(ui.dispose);
+          var removed = false;
+          sessions = ParallelMarketOperations(
+            first,
+            second,
+            LocalConfig(
+              https: false,
+              port: 17994,
+              rpcPassword: 'synthetic-secondary',
+            ),
+            removeStartupFile: () async {
+              removed = true;
+            },
+            reviewedManualOrder: ui.reviewedHere,
+            testMarket: true,
+          );
+          ui.transition = sessions.select;
+          respond(first);
+          respond(second);
+          final params = {
+            ...registration,
+            if (restoring) 'passphrase': 'fixture-marker',
+            'unknown': 'private',
+          };
+          expect(await sessions.kdfMain(params), KdfStartupResult.ok);
+          expect(removed, isTrue);
+          final loginParams =
+              verify(
+                    () => second.kdfMain(captureAny(), logLevel: null),
+                  ).captured.single
+                  as Map;
+          expect(loginParams['wallet_name'], 'synthetic');
+          expect(loginParams['allow_registrations'], isFalse);
+          expect(loginParams['enable_hd'], isTrue);
+          expect(loginParams['rpcport'], 17994);
+          expect(loginParams['rpc_password'], 'synthetic-secondary');
+          expect(loginParams['rpc_local_only'], isTrue);
+          expect(loginParams.containsKey('passphrase'), isFalse);
+          expect(loginParams.containsKey('unknown'), isFalse);
+          expect(params.containsKey('passphrase'), restoring);
+          expect(params['allow_registrations'], isTrue);
+          for (final network in [DexNetwork.komodo, DexNetwork.gleec]) {
+            await ui.select(network);
+            final order = await ui.submitReviewed(
+              ui.generation,
+              () => sessions.mm2Rpc({
+                'method': 'setprice',
+                'base': 'DOC',
+                'rel': 'MARTY',
+              }),
+              method: 'setprice',
+            );
+            expect(
+              order['engine'],
+              network == DexNetwork.komodo ? 'first' : 'second',
+            );
+          }
+        },
+      );
+    }
+    test('a different account hash disables only the secondary', () async {
+      respond(first);
+      respond(second, hash: 'another-fixture');
+      expect(await sessions.kdfMain(registration), KdfStartupResult.ok);
+      await expectLater(
+        sessions.select(DexNetwork.gleec),
+        throwsA(isA<SecondaryMarketUnavailable>()),
+      );
+      verify(() => second.kdfStop()).called(1);
+      verifyNever(() => first.kdfStop());
+      expect(
+        (await sessions.mm2Rpc({'method': 'orderbook'}))['engine'],
+        'first',
+      );
+    });
+    test(
+      'incomplete registration and unnamed restoration never start another engine',
+      () async {
+        respond(first, persisted: false);
+        expect(await sessions.kdfMain(registration), KdfStartupResult.ok);
+        expect(
+          await sessions.kdfMain({'passphrase': 'fixture-only'}),
+          KdfStartupResult.ok,
+        );
+        verifyNever(() => second.kdfMain(any(), logLevel: null));
+      },
+    );
+  });
   test('failed secondary startup keeps primary usable', () async {
     when(
       () => second.kdfMain(any(), logLevel: any(named: 'logLevel')),

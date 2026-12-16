@@ -1,4 +1,6 @@
 import 'dart:math';
+import 'package:decimal/decimal.dart';
+import 'common/chart_coverage.dart';
 
 import 'package:komodo_defi_types/komodo_defi_types.dart';
 
@@ -64,8 +66,9 @@ extension ChartExtension on ChartData {
   ChartData filterToPeriod(Duration period) {
     final startDate = DateTime.now().subtract(period);
     return where(
-      (element) => DateTime.fromMillisecondsSinceEpoch(element.x.floor())
-          .isAfter(startDate),
+      (element) => DateTime.fromMillisecondsSinceEpoch(
+        element.x.floor(),
+      ).isAfter(startDate),
     ).toList();
   }
 
@@ -76,29 +79,23 @@ extension ChartExtension on ChartData {
     }
 
     if (startAt != null && endAt != null) {
-      return where(
-        (element) {
-          final date = DateTime.fromMillisecondsSinceEpoch(element.x.floor());
-          return date.isAfter(startAt) && date.isBefore(endAt);
-        },
-      ).toList();
+      return where((element) {
+        final date = DateTime.fromMillisecondsSinceEpoch(element.x.floor());
+        return date.isAfter(startAt) && date.isBefore(endAt);
+      }).toList();
     }
 
     if (startAt != null) {
-      return where(
-        (element) {
-          final date = DateTime.fromMillisecondsSinceEpoch(element.x.floor());
-          return date.isAfter(startAt);
-        },
-      ).toList();
+      return where((element) {
+        final date = DateTime.fromMillisecondsSinceEpoch(element.x.floor());
+        return date.isAfter(startAt);
+      }).toList();
     }
 
-    return where(
-      (element) {
-        final date = DateTime.fromMillisecondsSinceEpoch(element.x.floor());
-        return date.isBefore(endAt!);
-      },
-    ).toList();
+    return where((element) {
+      final date = DateTime.fromMillisecondsSinceEpoch(element.x.floor());
+      return date.isBefore(endAt!);
+    }).toList();
   }
 }
 
@@ -133,8 +130,10 @@ class Charts {
 
       switch (mergeType) {
         case MergeType.fullOuterJoin:
-          combinedChart =
-              _fullOuterJoinMerge(combinedChart, charts.elementAt(i));
+          combinedChart = _fullOuterJoinMerge(
+            combinedChart,
+            charts.elementAt(i),
+          );
           break;
         case MergeType.leftJoin:
           combinedChart = _leftJoinMerge(combinedChart, charts.elementAt(i));
@@ -191,14 +190,12 @@ class Charts {
   /// Merges two charts together, adding the y values of points with the
   /// matching x values. Adds any points that are not present in the first
   /// chart to the resulting chart.
-  static ChartData _fullOuterJoinMerge(
-    ChartData chart1,
-    ChartData chart2,
-  ) {
+  static ChartData _fullOuterJoinMerge(ChartData chart1, ChartData chart2) {
     final ChartData combinedChart = [...chart1];
     for (final point in chart2) {
-      final existingPointIndex =
-          combinedChart.indexWhere((p) => p.x == point.x);
+      final existingPointIndex = combinedChart.indexWhere(
+        (p) => p.x == point.x,
+      );
       if (existingPointIndex > -1) {
         combinedChart[existingPointIndex] = Point<double>(
           combinedChart[existingPointIndex].x,
@@ -208,12 +205,7 @@ class Charts {
         // use the last point in the combined chart to calculate the next point
         final nearestIndex = chart1.indexWhere((p) => p.x >= point.x);
         if (nearestIndex > -1) {
-          combinedChart.add(
-            Point(
-              point.x,
-              chart1[nearestIndex].y + point.y,
-            ),
-          );
+          combinedChart.add(Point(point.x, chart1[nearestIndex].y + point.y));
         } else {
           combinedChart.add(point);
         }
@@ -249,63 +241,22 @@ class Charts {
       return List.empty();
     }
 
-    final int firstTransactionDate =
-        transactions.first.timestamp.millisecondsSinceEpoch;
-    final ChartData ohlcFromFirstTransaction = spotValues
-        .where((Point<double> spot) => spot.x >= firstTransactionDate)
-        .toList();
-
-    double runningTotal = 0;
-    int transactionIndex = 0;
-    final ChartData portfolioBalance = <Point<double>>[];
-
-    Transaction currentTransaction() => transactions[transactionIndex];
-
-    for (final Point<double> spot in ohlcFromFirstTransaction) {
-      if (transactionIndex < transactions.length) {
-        bool transactionPassed =
-            currentTransaction().timestamp.millisecondsSinceEpoch <= spot.x;
-        while (transactionPassed) {
-          final double changeAmount = currentTransaction().amount.toDouble();
-          runningTotal += changeAmount;
-          transactionIndex++;
-
-          // The below code shifts all entries by the change amount to avoid
-          // negative values.
-          // This is a workaround for the issue where the balance can go
-          // negative while the transaction history is loaded from the API.
-          // This is specific to the portfolio growth chart, so
-          const double threshold = 0.000001; // Adjust this value as needed
-          if (runningTotal.abs() < threshold) {
-            runningTotal = 0;
-          }
-          if (runningTotal < 0) {
-            runningTotal += changeAmount.abs();
-            // offset all entries by the change amount to avoid negative values
-            for (int i = 0; i < portfolioBalance.length; i++) {
-              portfolioBalance[i] = Point<double>(
-                portfolioBalance[i].x,
-                portfolioBalance[i].y + changeAmount.abs(),
-              );
-            }
-          }
-          // end of extremely bad code, on with the questionable code
-
-          if (transactionIndex >= transactions.length) {
-            break;
-          }
-
-          transactionPassed =
-              currentTransaction().timestamp.millisecondsSinceEpoch < spot.x;
-        }
+    final ledger = transactions.toList()
+      ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
+    final quotes = spotValues.toList()..sort((a, b) => a.x.compareTo(b.x));
+    var balance = Decimal.zero;
+    var index = 0;
+    final portfolioBalance = <Point<double>>[];
+    for (final spot in quotes) {
+      // Apply every movement at the quote boundary before valuing holdings.
+      while (index < ledger.length &&
+          ledger[index].timestamp.millisecondsSinceEpoch <= spot.x) {
+        balance += ledger[index++].amount;
       }
-
-      portfolioBalance.add(
-        Point<double>(
-          spot.x,
-          runningTotal * spot.y,
-        ),
-      );
+      if (index == 0) continue;
+      // Missing opening funds cannot be inferred from later withdrawals.
+      if (balance < Decimal.zero) throw ChartIssue.lots;
+      portfolioBalance.add(Point(spot.x, balance.toDouble() * spot.y));
     }
     return portfolioBalance;
   }
@@ -320,10 +271,7 @@ class Charts {
   /// [chartToMerge] The chart to merge with
   ///
   /// Returns a new chart with the combined values
-  static ChartData _leftJoinMerge(
-    ChartData baseChart,
-    ChartData chartToMerge,
-  ) {
+  static ChartData _leftJoinMerge(ChartData baseChart, ChartData chartToMerge) {
     final List<Point<double>> mergedChart = <Point<double>>[];
     int mergeIndex = 0;
     double cumulativeChange = 0;
@@ -342,10 +290,7 @@ class Charts {
 
       // Add the cumulative change to the base chart value
       mergedChart.add(
-        Point<double>(
-          basePoint.x,
-          basePoint.y + cumulativeChange,
-        ),
+        Point<double>(basePoint.x, basePoint.y + cumulativeChange),
       );
     }
 

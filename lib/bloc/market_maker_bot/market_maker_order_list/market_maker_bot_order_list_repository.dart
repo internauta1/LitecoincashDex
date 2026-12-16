@@ -1,4 +1,5 @@
 import 'package:decimal/decimal.dart';
+import 'package:web_dex/services/dex_network/network_session.dart';
 import 'package:komodo_defi_sdk/komodo_defi_sdk.dart';
 import 'package:rational/rational.dart';
 import 'package:web_dex/bloc/coins_bloc/coins_repo.dart';
@@ -91,7 +92,8 @@ class MarketMakerBotOrderListRepository {
     );
 
     final tradePairs = configs.map((TradeCoinPairConfig config) {
-      final order = makerOrders
+      final order = originalBotEnabled && !DexNetworkSession.instance.botActive
+          ? null : makerOrders
           ?.where(
             (order) =>
                 order.base == config.baseCoinId &&

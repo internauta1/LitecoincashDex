@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:web_dex/services/dex_network/network_session.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:komodo_defi_rpc_methods/komodo_defi_rpc_methods.dart' as rpc;
 import 'package:rational/rational.dart';
@@ -72,6 +73,53 @@ class PendingOffers implements BestOffersRepository {
 }
 
 void main() {
+  testWidgets(
+    'a failed refresh retries after ten seconds and returns to normal polling',
+    (tester) async {
+      final repo = PendingOffers();
+      final controller = BestOffersController(repo);
+      controller.configure(fixtureQuery());
+      repo.pending.first.completeError(StateError('offline'));
+      await tester.pump();
+      expect(controller.failed, isTrue);
+      await tester.pump(const Duration(seconds: 9));
+      expect(repo.calls, hasLength(1));
+      await tester.pump(const Duration(seconds: 1));
+      expect(repo.calls, hasLength(2));
+      repo.complete(1);
+      await tester.pump();
+      expect(controller.failed, isFalse);
+      await tester.pump(const Duration(seconds: 10));
+      expect(repo.calls, hasLength(2));
+      controller.dispose();
+    },
+  );
+
+  test(
+    'pending best offers are never shared across DEX network changes',
+    () async {
+      final session = DexNetworkSession.instance;
+      final original = session.generation;
+      addTearDown(() => session.generation = original);
+      final calls = <Completer<rpc.BestOrdersResponse>>[];
+      final repo = SharedBestOffersRepository(
+        currentGeneration: () => 1,
+        request: (_) {
+          calls.add(Completer<rpc.BestOrdersResponse>());
+          return calls.last.future;
+        },
+      );
+      final old = expectLater(repo.fetch(fixtureQuery()), throwsStateError);
+      session.generation++;
+      final fresh = repo.fetch(fixtureQuery());
+      expect(calls, hasLength(2));
+      calls[0].complete(fixtureResponse());
+      calls[1].complete(fixtureResponse());
+      await old;
+      expect((await fresh).query.coin, 'LCC');
+    },
+  );
+
   testWidgets('refresh timer stops when the panel query is cleared', (
     tester,
   ) async {

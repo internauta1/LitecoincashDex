@@ -219,41 +219,27 @@ class DexRepository {
       );
     }
 
-    final String? errorText = response['error'] as String?;
-    if (errorText != null && errorText.isNotEmpty) {
-      // Map known "no orders" network condition to empty result so UI shows a
-      // graceful "Nothing found" instead of an error panel.
-      final String? errorType = response['error_type'] as String?;
-      final String? errorPath = response['error_path'] as String?;
-      final bool isNoOrdersNetworkCondition =
-          errorPath == 'best_orders' &&
-          errorType == 'P2PError' &&
-          errorText.contains('No response from any peer');
-
-      // Mm2Api.getBestOrders may wrap MM2 errors in an Exception() during
-      // retry handling, yielding text like: "Exception: No response from any peer"
-      // (without error_type/error_path). Treat these as "no orders" as well.
-      final bool isWrappedNoOrdersText = errorText.toLowerCase().contains(
-        'no response from any peer',
+    final error = response['error'];
+    if (error != null || response['error_type'] != null) {
+      final peerFailure =
+          response['error_type'] == 'P2PError' ||
+          (error is Map && error['error_type'] == 'P2PError') ||
+          (error is String &&
+              error.toLowerCase().contains('no response from any peer'));
+      return BestOrders(
+        error: TextError(
+          error: peerFailure
+              ? 'No response from market peers. Please retry.'
+              : 'Unable to load market offers.',
+        ),
       );
-
-      if (isNoOrdersNetworkCondition || isWrappedNoOrdersText) {
-        return BestOrders(result: <String, List<BestOrder>>{});
-      }
-
-      log(
-        'best_orders returned error: $errorText',
-        path: 'api => getBestOrders',
-        isError: true,
-      ).ignore();
-      return BestOrders(error: TextError(error: errorText));
     }
 
-    final Map<String, dynamic>? result =
-        response['result'] as Map<String, dynamic>?;
-    if (result == null || result.isEmpty) {
-      // No error and no result → no liquidity available
-      return BestOrders(result: <String, List<BestOrder>>{});
+    final result = response['result'];
+    if (result is! Map || result['orders'] is! Map) {
+      return BestOrders(
+        error: TextError(error: 'Incomplete response from the market.'),
+      );
     }
 
     try {

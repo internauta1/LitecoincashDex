@@ -1,3 +1,6 @@
+import 'package:web_dex/bloc/cex_market_data/common/chart_period.dart';
+import 'package:web_dex/bloc/transaction_history/transaction_history_repo.dart';
+import 'package:web_dex/bloc/cex_market_data/common/chart_coverage.dart';
 import 'dart:async';
 import 'dart:math' show Point;
 
@@ -150,30 +153,44 @@ class ProfitLossBloc extends Bloc<ProfitLossEvent, ProfitLossState> {
   }) async {
     // Do not let exceptions stop the periodic updates. Let the periodic stream
     // retry on the next failure instead of exiting.
+    final coverage = ChartCoverage();
     try {
+      final costs = <Point<double>>[];
       final filteredChart = await _getSortedProfitLossChartForCoins(
+        costs,
         event,
+        coverage,
         coins,
         useCache: useCache,
         request: request,
       );
       request.check();
-      final unCachedProfitIncrease = filteredChart.increase;
-      final unCachedPercentageIncrease = filteredChart.percentageIncrease;
+      final period = ChartPeriod(
+        filteredChart,
+        event.selectedPeriod,
+        end: DateTime.now(),
+        realized: true,
+      );
       return PortfolioProfitLossChartLoadSuccess(
+        missingAssets: coverage.details,
+        savedAssets: coverage.saved,
         profitLossChart: filteredChart,
-        totalValue: unCachedProfitIncrease,
-        percentageIncrease: unCachedPercentageIncrease,
+        totalValue: period.change ?? 0,
+        costs: costs,
+        percentageIncrease: period.realizedReturn(costs) ?? 0,
         coins: coins,
         fiatCurrency: event.fiatCoinId,
         selectedPeriod: event.selectedPeriod,
         walletId: event.walletId,
         isUpdating: false,
       );
-    } catch (error, stackTrace) {
+    } catch (error) {
       request.check();
-      _log.shout('Failed periodic profit/loss chart update', error, stackTrace);
+      final incomplete = error is TransactionFetchException;
+      _log.warning('Profit/loss unavailable: ${chartFailureCategory(error)}');
       return ProfitLossLoadFailure(
+        issues: incomplete ? coverage.details : const [],
+        hasResponses: incomplete && coverage.hasResponses,
         error: TextError(
           error: 'Transaction history is unavailable. Try again later.',
         ),
@@ -195,11 +212,20 @@ class ProfitLossBloc extends Bloc<ProfitLossEvent, ProfitLossState> {
       );
     }
 
+    final period = ChartPeriod(
+      eventState.profitLossChart,
+      event.selectedPeriod,
+      end: DateTime.now(),
+      realized: true,
+    );
     emit(
       PortfolioProfitLossChartLoadSuccess(
+        missingAssets: eventState.missingAssets,
+        savedAssets: eventState.savedAssets,
         profitLossChart: eventState.profitLossChart,
-        totalValue: eventState.totalValue,
-        percentageIncrease: eventState.percentageIncrease,
+        totalValue: period.change ?? 0,
+        costs: eventState.costs,
+        percentageIncrease: period.realizedReturn(eventState.costs) ?? 0,
         coins: eventState.coins,
         fiatCurrency: eventState.fiatCurrency,
         walletId: eventState.walletId,
@@ -219,7 +245,9 @@ class ProfitLossBloc extends Bloc<ProfitLossEvent, ProfitLossState> {
   }
 
   Future<ChartData> _getSortedProfitLossChartForCoins(
+    ChartData costs,
     ProfitLossPortfolioChartLoadRequested event,
+    ChartCoverage coverage,
     List<Coin> coins, {
     bool useCache = true,
     required ReadRequestScope request,
@@ -242,20 +270,55 @@ class ProfitLossBloc extends Bloc<ProfitLossEvent, ProfitLossState> {
     if (activeCoins.isEmpty) {
       throw StateError('No active assets for history');
     }
+    final activeIds = activeCoins.map((coin) => coin.id).toSet();
+    for (final coin in event.coins.withoutTestCoins()) {
+      if (!activeIds.contains(coin.id))
+        coverage.mark(coin.abbr, ChartIssue.inactive);
+    }
     final chartsList = await Future.wait(
       activeCoins.map((coin) async {
         // An unavailable component must not look like a complete empty chart.
         try {
-          final profitLosses = await _profitLossRepository.getProfitLoss(
-            coin.id,
-            event.fiatCoinId,
-            event.walletId,
-            useCache: useCache,
-          );
-
+          final profitLosses = await (() async {
+            if (useCache) {
+              final saved = await _profitLossRepository.recentChart(
+                coin.id,
+                event.fiatCoinId,
+                event.walletId,
+              );
+              if (saved == null) throw ChartIssue.cache;
+              coverage.recordSaved(coin.abbr);
+              return saved;
+            }
+            try {
+              return await _profitLossRepository.getProfitLoss(
+                coin.id,
+                event.fiatCoinId,
+                event.walletId,
+                useCache: false,
+              );
+            } catch (error) {
+              request.check();
+              if (!(error is TransactionFetchException &&
+                      allowSavedHistory(error)) &&
+                  error != ChartIssue.noSource &&
+                  error != ChartIssue.prices)
+                rethrow;
+              final saved = await _profitLossRepository.recentChart(
+                coin.id,
+                event.fiatCoinId,
+                event.walletId,
+              );
+              if (saved == null) rethrow;
+              coverage.recordSaved(coin.abbr);
+              return saved;
+            }
+          })();
           request.check();
+          coverage.complete();
+          costs.addAll(profitLosses.disposalCosts());
           final firstNonZeroProfitLossIndex = profitLosses.indexWhere(
-            (element) => element.profitLoss != 0,
+            (element) => element.myBalanceChange < 0 || element.profitLoss != 0,
           );
           if (firstNonZeroProfitLossIndex == -1) {
             _log.info('No non-zero profit/loss data found for ${coin.abbr}');
@@ -263,12 +326,25 @@ class ProfitLossBloc extends Bloc<ProfitLossEvent, ProfitLossState> {
           }
 
           final nonZeroProfitLosses = profitLosses.sublist(
-            firstNonZeroProfitLossIndex,
+            firstNonZeroProfitLossIndex > 0
+                ? firstNonZeroProfitLossIndex - 1
+                : 0,
           );
           return nonZeroProfitLosses.toChartData();
-        } catch (_) {
-          final cached = useCache ? 'cached' : 'uncached';
-          _log.warning('Failed to load $cached profit/loss');
+        } on ChartIssue catch (issue) {
+          request.check();
+          coverage.mark(coin.abbr, issue);
+          return ChartData.empty();
+        } on TransactionFetchException catch (error) {
+          request.check();
+          coverage.miss(coin.abbr, error);
+          return ChartData.empty();
+        } catch (error) {
+          request.check();
+          if (coverage.recordDataFailure(coin.abbr, error)) {
+            return ChartData.empty();
+          }
+          _log.warning('Profit series failed: ${chartFailureCategory(error)}');
           rethrow;
         }
       }),
@@ -276,7 +352,9 @@ class ProfitLossBloc extends Bloc<ProfitLossEvent, ProfitLossState> {
 
     request.check();
     chartsList.removeWhere((element) => element.isEmpty);
-    return Charts.merge(chartsList)..sort((a, b) => a.x.compareTo(b.x));
+    coverage.check(chartsList.isNotEmpty);
+    if (chartsList.isEmpty) return ChartData.empty();
+    return mergeRunningTotals(chartsList);
   }
 
   /// Run periodic updates with exponential backoff strategy

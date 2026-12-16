@@ -66,8 +66,9 @@ const double kSimulatedBestOrdersFailureRate = 0.5; // 50%
 // This information is here because it is not contextual and is branded.
 // Names of their own are not localized. Also, the application is initialized before
 // the localization package is initialized.
-String get appTitle =>
-    const bool.fromEnvironment('LCC_NEXT_PRIVATE_MANUAL_TEST')
+String get appTitle => const bool.fromEnvironment('LCC_NEXT_DOC_TRIAL')
+    ? 'LCC DEX | TESTNET DOC / MARTY | 17993'
+    : const bool.fromEnvironment('LCC_NEXT_PRIVATE_MANUAL_TEST')
     ? 'LCC DEX | Private manual test :17993'
     : 'LCC DEX | Litecoin Cash DEX';
 String get appShortTitle => 'LCC DEX';
@@ -215,11 +216,14 @@ const List<String> appWalletOnlyAssetList = [
 /// Coins that are enabled by default on restore from seed or registration.
 /// This will not affect existing wallets.
 /// Reduced to minimize initial connections and resource usage.
-List<String> get enabledByDefaultCoins => [
-  'LCC-segwit', // Litecoin Cash
-  'LTC-segwit', // Litecoin
-  'BTC-segwit', // Bitcoin
-];
+List<String> get enabledByDefaultCoins =>
+    const bool.fromEnvironment('LCC_NEXT_DOC_TRIAL')
+    ? ['DOC', 'MARTY']
+    : [
+        'LCC-segwit', // Litecoin Cash
+        'LTC-segwit', // Litecoin
+        'BTC-segwit', // Bitcoin
+      ];
 
 const String logsDbName = 'logs';
 const String appFolder = 'LitecoinCashDEXNext';

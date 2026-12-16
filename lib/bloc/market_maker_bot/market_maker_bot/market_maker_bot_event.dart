@@ -13,7 +13,10 @@ sealed class MarketMakerBotEvent extends Equatable {
 /// Event to start the market maker bot with the current settings obtained from
 /// [SettingsRepository]. If the bot is already running, the event is ignored.
 class MarketMakerBotStartRequested extends MarketMakerBotEvent {
-  const MarketMakerBotStartRequested();
+  const MarketMakerBotStartRequested({this.pairs,this.allowed});
+
+  final List<TradeCoinPairConfig>? pairs;
+  final bool Function()? allowed;
 }
 
 /// Event to stop the market maker bot.

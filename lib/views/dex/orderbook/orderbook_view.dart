@@ -82,6 +82,7 @@ class _OrderbookViewState extends State<OrderbookView> {
         if (result.hasError) {
           return OrderbookErrorMessage(
             result.error ?? LocaleKeys.orderBookFailedLoadError.tr(),
+            waitingForPeers: result.waitingForPeers,
             onReloadClick: _model.reload,
           );
         }

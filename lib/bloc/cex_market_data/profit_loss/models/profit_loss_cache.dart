@@ -31,20 +31,41 @@ class ProfitLossCache extends Equatable
   /// HD and non-HD wallets, but the profit/loss data will be different.
   final bool isHdWallet;
 
-  /// The timestamp of the last update in seconds since epoch. 
+  /// The timestamp of the last update in seconds since epoch.
   /// (e.g. [DateTime.now().millisecondsSinceEpoch ~/ 1000])
   final DateTime lastUpdated;
 
   /// The list of [ProfitLoss] data.
   final List<ProfitLoss> profitLosses;
 
+  bool matchesRecentChart(
+    String asset,
+    String fiat,
+    String owner,
+    bool hd,
+    DateTime now,
+  ) =>
+      coinId == asset &&
+      fiatCoinId == fiat &&
+      walletId == owner &&
+      isHdWallet == hd &&
+      !lastUpdated.isAfter(now) &&
+      now.difference(lastUpdated) <= const Duration(days: 1) &&
+      profitLosses.isNotEmpty &&
+      profitLosses.every(
+        (item) =>
+            item.coin == asset &&
+            item.profitLoss.isFinite &&
+            !item.timestamp.isAfter(now),
+      );
+
   @override
   String get primaryKey => getPrimaryKey(
-        coinId: coinId,
-        fiatCurrency: fiatCoinId,
-        walletId: walletId,
-        isHdWallet: isHdWallet,
-      );
+    coinId: coinId,
+    fiatCurrency: fiatCoinId,
+    walletId: walletId,
+    isHdWallet: isHdWallet,
+  );
 
   static String getPrimaryKey({
     required String coinId,
@@ -52,7 +73,8 @@ class ProfitLossCache extends Equatable
     required String walletId,
     required bool isHdWallet,
   }) =>
-      '$coinId-$fiatCurrency-$walletId-$isHdWallet';
+      // Earlier cached results used the first purchase price for every lot.
+      'fifo2-$coinId-$fiatCurrency-$walletId-$isHdWallet';
 
   @override
   List<Object?> get props => [coinId, fiatCoinId, lastUpdated, profitLosses];

@@ -20,7 +20,7 @@ class SelectedCoinGraphControl extends StatelessWidget {
   final bool emptySelectAllowed;
   final String? selectedCoinId;
   final double centreAmount;
-  final double percentageIncrease;
+  final double? percentageIncrease;
 
   /// A list of coin IDs that are available for selection.
   ///
@@ -46,9 +46,7 @@ class SelectedCoinGraphControl extends StatelessWidget {
         final double safeCentreAmount = isCentreAmountValid
             ? centreAmount
             : 0.0;
-        final double safePercentage = percentageIncrease.isFinite
-            ? percentageIncrease
-            : 0.0;
+        final safePercentage = percentageIncrease;
         final String centreAmountText = isCentreAmountValid
             ? (NumberFormat.currency(symbol: "\$")
                     ..minimumSignificantDigits = 3
@@ -122,11 +120,14 @@ class SelectedCoinGraphControl extends StatelessWidget {
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    TrendPercentageText(
-                      percentage: safePercentage,
-                      upColor: themeCustom.increaseColor,
-                      downColor: themeCustom.decreaseColor,
-                    ),
+                    if (safePercentage == null || !safePercentage.isFinite)
+                      const Text('--')
+                    else
+                      TrendPercentageText(
+                        percentage: safePercentage,
+                        upColor: themeCustom.increaseColor,
+                        downColor: themeCustom.decreaseColor,
+                      ),
                     if (onCoinSelected != null) ...[
                       const SizedBox(width: 2),
                       const Icon(Icons.expand_more),

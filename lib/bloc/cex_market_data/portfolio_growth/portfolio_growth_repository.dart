@@ -1,3 +1,6 @@
+import 'package:web_dex/bloc/cex_market_data/common/daily_usd_prices.dart';
+import 'package:web_dex/bloc/cex_market_data/common/chart_period.dart';
+import 'package:web_dex/bloc/cex_market_data/common/chart_coverage.dart';
 import 'dart:math' show Point;
 
 import 'package:decimal/decimal.dart';
@@ -126,13 +129,21 @@ class PortfolioGrowthRepository {
     }
 
     if (useCache) {
-      return await _tryLoadCoinGrowthChartFromCache(
+      final session = await _sdk.auth.captureSessionContext();
+      _sdk.auth.ensureSessionContextCurrent(session);
+      if (currentUser.walletId.name != walletId ||
+          await _sdk.auth.currentUser != currentUser) {
+        throw const WalletChangedDisconnectException('Chart owner changed');
+      }
+      final saved = await _tryLoadCoinGrowthChartFromCache(
         coinId,
         fiatCoinId,
         walletId,
         currentUser,
         methodStopwatch,
       );
+      _sdk.auth.ensureSessionContextCurrent(session);
+      return saved;
     }
 
     final Coin coin = _coinsRepository.getCoinFromId(coinId)!;
@@ -209,7 +220,9 @@ class PortfolioGrowthRepository {
 
     // Continue to cache an empty chart rather than trying to fetch transactions
     // again for each invocation.
-    startAt ??= transactions.first.timestamp;
+    startAt ??= transactions
+        .map((tx) => tx.timestamp)
+        .reduce((a, b) => a.isBefore(b) ? a : b);
     endAt ??= DateTime.now();
 
     final String baseCoinId = coin.id.symbol.configSymbol.toUpperCase();
@@ -251,10 +264,23 @@ class PortfolioGrowthRepository {
       final quoteCurrency =
           QuoteCurrency.fromString(fiatCoinId) ?? Stablecoin.usdt;
 
-      ohlcData = await _sdk.marketData.fiatPriceHistory(
-        coinId,
-        dates,
-        quoteCurrency: quoteCurrency,
+      final days = dates
+          .map((d) => d.toUtc())
+          .map((d) => DateTime.utc(d.year, d.month, d.day))
+          .toSet()
+          .toList();
+      ohlcData = await DailyUsdPrices.shared.read(
+        ticker: coinId.id,
+        paprikaId: coinId.symbol.coinPaprikaId,
+        currency: fiatCoinId,
+        dates: days,
+        primary: () => ChartPriceQueue.forSdk(_sdk).read(
+          () => _sdk.marketData.fiatPriceHistory(
+            coinId,
+            days,
+            quoteCurrency: quoteCurrency,
+          ),
+        ),
       );
     }
     ohlcStopwatch.stop();
@@ -309,7 +335,16 @@ class PortfolioGrowthRepository {
       isHdWallet: currentUser.isHd,
     );
     final GraphCache? cachedGraph = await _graphCache.get(compoundKey);
-    final cacheExists = cachedGraph != null;
+    final cacheExists =
+        cachedGraph != null &&
+        isUsableGrowthCache(
+          cachedGraph,
+          coinId.id,
+          fiatCoinId,
+          walletId,
+          currentUser.isHd,
+          DateTime.now(),
+        );
     cacheStopwatch.stop();
 
     if (cacheExists) {
@@ -351,6 +386,7 @@ class PortfolioGrowthRepository {
   /// ```
   Future<ChartData> getPortfolioGrowthChart(
     List<Coin> coins, {
+    ChartCoverage? coverage,
     required String fiatCoinId,
     required String walletId,
     bool useCache = true,
@@ -386,8 +422,57 @@ class PortfolioGrowthRepository {
           ignoreTransactionFetchErrors: ignoreTransactionFetchErrors,
         );
         successCount++;
+        coverage?.captureDaily(coin.abbr, chartData);
+        if (useCache && chartData.isNotEmpty) coverage?.recordSaved(coin.abbr);
+        coverage?.complete();
         return chartData;
-      } on TransactionFetchException {
+      } on ChartIssue catch (issue) {
+        if (coverage == null) rethrow;
+        errorCount++;
+        if (!useCache &&
+            (issue == ChartIssue.noSource || issue == ChartIssue.prices)) {
+          try {
+            final saved = await getCoinGrowthChart(
+              coin.id,
+              fiatCoinId: fiatCoinId,
+              walletId: walletId,
+              useCache: true,
+            );
+            if (saved.isNotEmpty) {
+              coverage.recordSaved(coin.abbr);
+              coverage.captureDaily(coin.abbr, saved);
+              return saved;
+            }
+          } on CacheMissException {
+            // No recent snapshot. Preserve the original live failure.
+          }
+        }
+        coverage.mark(coin.abbr, issue);
+        return ChartData.empty();
+      } on TransactionFetchException catch (error) {
+        if (coverage != null) {
+          if (!useCache && allowSavedHistory(error)) {
+            try {
+              final saved = await getCoinGrowthChart(
+                coin.id,
+                fiatCoinId: fiatCoinId,
+                walletId: walletId,
+                useCache: true,
+              );
+              if (saved.isNotEmpty) {
+                errorCount++;
+                coverage.recordSaved(coin.abbr);
+                coverage.captureDaily(coin.abbr, saved);
+                return saved;
+              }
+            } on CacheMissException {
+              // No validated local data. Keep the provider failure.
+            }
+          }
+          coverage.miss(coin.abbr, error);
+          errorCount++;
+          return ChartData.empty();
+        }
         errorCount++;
         _log.warning('Failed to fetch transactions for ${coin.id} ');
         if (ignoreTransactionFetchErrors) {
@@ -396,12 +481,16 @@ class PortfolioGrowthRepository {
           rethrow;
         }
       } on CacheMissException {
+        coverage?.mark(coin.abbr, ChartIssue.cache);
         errorCount++;
         _log.fine('Cache miss for ${coin.id}');
         return Future.value(ChartData.empty());
-      } on Exception {
+      } catch (error) {
         errorCount++;
-        _log.warning('Portfolio chart data is unavailable');
+        if (coverage?.recordDataFailure(coin.abbr, error) == true) {
+          return ChartData.empty();
+        }
+        _log.warning('Growth series failed: ${chartFailureCategory(error)}');
         rethrow;
       }
     });
@@ -414,6 +503,7 @@ class PortfolioGrowthRepository {
     );
 
     charts.removeWhere((element) => element.isEmpty);
+    coverage?.check(charts.isNotEmpty);
     if (charts.isEmpty) {
       _log.warning(
         'getPortfolioGrowthChart: No valid charts found after filtering '
@@ -422,15 +512,22 @@ class PortfolioGrowthRepository {
       return ChartData.empty();
     }
 
-    final mergedChart = Charts.merge(charts, mergeType: MergeType.leftJoin);
+    // Merge by timestamp rather than letting the first asset dictate the dates.
+    final mergedChart = mergeRunningTotals(charts);
 
     // Add the current USD balance to the end of the chart to ensure that the
     // chart matches the current prices and ends at the current time.
     // TODO: Move to the SDK when portfolio balance is implemented.
-    final double totalUsdBalance = coins.fold(
-      0,
-      (prev, coin) => prev + (coin.lastKnownUsdBalance(_sdk) ?? 0),
-    );
+    final double totalUsdBalance =
+        useCache ||
+            errorCount > 0 ||
+            (coverage?.missing.isNotEmpty ?? false) ||
+            coins.any((coin) => coin.lastKnownUsdBalance(_sdk) == null)
+        ? 0.0
+        : coins.fold<double>(
+            0,
+            (prev, coin) => prev + (coin.lastKnownUsdBalance(_sdk) ?? 0),
+          );
     if (totalUsdBalance <= 0) {
       _log.fine(
         'Total USD balance is zero or negative, skipping balance point addition',
@@ -573,4 +670,28 @@ class PortfolioGrowthRepository {
   }
 
   Future<void> clearCache() => _graphCache.deleteAll();
+}
+
+bool isUsableGrowthCache(
+  GraphCache graph,
+  String ticker,
+  String fiat,
+  String walletId,
+  bool hd,
+  DateTime now,
+) {
+  final age = now.difference(graph.lastUpdated);
+  return graph.coinId == ticker &&
+      graph.fiatCoinId == fiat &&
+      graph.walletId == walletId &&
+      graph.isHdWallet == hd &&
+      graph.graphType == GraphType.balanceGrowth &&
+      !age.isNegative &&
+      age <= const Duration(hours: 24) &&
+      graph.graph.every(
+        (point) =>
+            point.x.isFinite &&
+            point.y.isFinite &&
+            point.x <= now.millisecondsSinceEpoch,
+      );
 }

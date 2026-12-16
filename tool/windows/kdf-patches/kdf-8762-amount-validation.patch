@@ -21,3 +21,178 @@
                      }
  
                      if tx_from_rpc.value != expected_value {
+--- a/mm2src/mm2_main/src/lp_wallet.rs
++++ b/mm2src/mm2_main/src/lp_wallet.rs
+@@ -596,3 +596,35 @@
+ 
+     Ok(())
+ }
++
++#[cfg(windows)]
++mod verified_removal;
++
++#[cfg(windows)]
++#[derive(Deserialize)]
++#[serde(deny_unknown_fields)]
++pub struct DeleteWalletRequest {
++    wallet_name: String,
++    password: String,
++}
++
++#[cfg(windows)]
++pub async fn delete_wallet_rpc(ctx: MmArc, req: DeleteWalletRequest) -> MmResult<(), MnemonicRpcError> {
++    use verified_removal::Failure;
++    if req.password.is_empty() || !matches!(ctx.wallet_name.get(), Some(None)) {
++        return MmError::err(MnemonicRpcError::InvalidRequest("Sign out before deleting a wallet and confirm its password.".into()));
++    }
++    let result = verified_removal::remove(&ctx.db_root(), &req.wallet_name, true, |bytes| {
++        json::from_slice::<EncryptedData>(bytes)
++            .map(|data| data.version == 1 && decrypt_mnemonic(&data, &req.password).is_ok())
++            .unwrap_or(false)
++    });
++    match result {
++        Ok(()) => Ok(()),
++        Err(Failure::Password) => MmError::err(MnemonicRpcError::InvalidPassword("Invalid password or encrypted wallet.".into())),
++        Err(Failure::Different) => MmError::err(MnemonicRpcError::WalletsStorageError("The two encrypted copies differ. Both have been kept.".into())),
++        Err(Failure::Invalid) => MmError::err(MnemonicRpcError::InvalidRequest("Wallet not found or active.".into())),
++        Err(Failure::Storage) => MmError::err(MnemonicRpcError::WalletsStorageError("Cannot safely remove this wallet. Close other instances and retry.".into())),
++    }
++}
++
+--- a/mm2src/mm2_main/src/rpc/dispatcher/dispatcher.rs
++++ b/mm2src/mm2_main/src/rpc/dispatcher/dispatcher.rs
+@@ -223,6 +223,8 @@
+         "get_shared_db_id" => handle_mmrpc(ctx, request, get_shared_db_id).await,
+         "get_token_info" => handle_mmrpc(ctx, request, get_token_info).await,
+         "get_wallet_names" => handle_mmrpc(ctx, request, get_wallet_names_rpc).await,
++        #[cfg(windows)]
++        "delete_wallet" => handle_mmrpc(ctx, request, crate::lp_wallet::delete_wallet_rpc).await,
+         "max_maker_vol" => handle_mmrpc(ctx, request, max_maker_vol).await,
+         "my_recent_swaps" => handle_mmrpc(ctx, request, my_recent_swaps_rpc).await,
+         "my_swap_status" => handle_mmrpc(ctx, request, my_swap_status_rpc).await,
+--- /dev/null
++++ b/mm2src/mm2_main/src/lp_wallet/verified_removal.rs
+@@ -0,0 +1,123 @@
++//! Windows only. Remove an inactive encrypted account and its identical
++//! secondary mirror, leaving all recovery and swap databases untouched.
++use std::fs::{self, File, OpenOptions};
++use std::io::{ErrorKind, Read};
++use std::os::windows::{fs::{MetadataExt, OpenOptionsExt}, io::AsRawHandle};
++use std::path::Path;
++use winapi::um::fileapi::SetFileInformationByHandle;
++use winapi::um::minwinbase::FileDispositionInfo;
++use winapi::um::winnt::{DELETE, FILE_ATTRIBUTE_REPARSE_POINT, GENERIC_READ};
++use winapi::um::winbase::FILE_FLAG_OPEN_REPARSE_POINT;
++
++#[derive(Debug, PartialEq)]
++pub(crate) enum Failure { Invalid, Storage, Password, Different }
++
++fn plain_directory(dir: &Path) -> Result<(), Failure> {
++    let meta = fs::symlink_metadata(dir).map_err(|_| Failure::Storage)?;
++    if !meta.is_dir() || meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
++        return Err(Failure::Storage);
++    }
++    Ok(())
++}
++
++fn locked(dir: &Path, filename: &str) -> Result<(File, Vec<u8>), Failure> {
++    let path = dir.join(filename);
++    let mut handle = OpenOptions::new().access_mode(GENERIC_READ | DELETE)
++        .share_mode(0).custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
++        .open(&path).map_err(|_| Failure::Storage)?;
++    let meta = handle.metadata().map_err(|_| Failure::Storage)?;
++    if !meta.is_file() || meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 ||
++        !(1..=1048576).contains(&meta.len()) {
++        return Err(Failure::Storage);
++    }
++    let mut bytes = Vec::new();
++    handle.read_to_end(&mut bytes).map_err(|_| Failure::Storage)?;
++    Ok((handle, bytes))
++}
++
++fn remove_locked(handle: File) -> Result<(), Failure> {
++    // FILE_DISPOSITION_INFO contains one BOOLEAN. Mark the checked open
++    // file itself for deletion rather than resolving a path a second time.
++    let mut delete: u8 = 1;
++    let ok = unsafe {
++        SetFileInformationByHandle(handle.as_raw_handle() as _, FileDispositionInfo,
++            (&mut delete as *mut u8).cast(), 1)
++    };
++    if ok == 0 { return Err(Failure::Storage); }
++    Ok(())
++}
++
++pub(crate) fn remove(root: &Path, name: &str, signed_out: bool, verify: impl FnOnce(&[u8]) -> bool)
++    -> Result<(), Failure>
++{
++    if !signed_out || name.is_empty() || name.trim() != name ||
++        !name.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | ' ')) ||
++        !root.is_absolute() {
++        return Err(Failure::Invalid);
++    }
++    for dir in root.ancestors() { plain_directory(dir)?; }
++    let filename = format!("{}.json", name);
++    // Exact directory entry only. Reject case aliases and short names.
++    if !fs::read_dir(root).map_err(|_| Failure::Storage)?.any(|e|
++        e.map(|f| f.file_name() == std::ffi::OsStr::new(&filename)).unwrap_or(false)) {
++        return Err(Failure::Invalid);
++    }
++    let (main, bytes) = locked(root, &filename)?;
++    if !verify(&bytes) { return Err(Failure::Password); }
++    let mirror = root.join("network-6133");
++    match fs::symlink_metadata(&mirror) {
++        Ok(_) => {
++            plain_directory(&mirror)?;
++            match fs::symlink_metadata(mirror.join(&filename)) {
++                Ok(_) => {
++                    let (other, second) = locked(&mirror, &filename)?;
++                    if bytes != second { return Err(Failure::Different); }
++                    // If the second removal fails, the primary survives and
++                    // normal sign-in can recreate the mirror.
++                    remove_locked(other)?;
++                },
++                Err(e) if e.kind() == ErrorKind::NotFound => (),
++                Err(_) => return Err(Failure::Storage),
++            }
++        },
++        Err(e) if e.kind() == ErrorKind::NotFound => (),
++        Err(_) => return Err(Failure::Storage),
++    }
++    remove_locked(main)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    #[test]
++    fn only_a_confirmed_inactive_account_and_exact_mirror_are_removed() {
++        let path = std::env::temp_dir().join(format!("lcc-r20-fake-{}-{:?}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
++        fs::create_dir(&path).unwrap();
++        let other = path.join("network-6133");
++        fs::create_dir(&other).unwrap();
++        let a = path.join("fixture.json");
++        let b = other.join("fixture.json");
++        let c = path.join("another.json");
++        for file in [&a, &b, &c] { fs::write(file,b"synthetic").unwrap(); }
++        assert_eq!(remove(&path,"fixture",false,|_| true),Err(Failure::Invalid));
++        assert_eq!(remove(&path,"fixture",true,|_| false),Err(Failure::Password));
++        for n in ["", "Fixture", " fixture","../fixture","fixture.json","C:\\temp"] {
++            assert_eq!(remove(&path,n,true,|_| true),Err(Failure::Invalid));
++        }
++        assert!(a.exists() && b.exists());
++        fs::write(&b,b"different").unwrap();
++        assert_eq!(remove(&path,"fixture",true,|_| true),Err(Failure::Different));
++        assert!(a.exists() && b.exists());
++        fs::write(&b,b"synthetic").unwrap();
++        let lock = OpenOptions::new().read(true).share_mode(0).open(&b).unwrap();
++        assert_eq!(remove(&path,"fixture",true,|_| true),Err(Failure::Storage));
++        drop(lock);
++        assert!(a.exists() && b.exists());
++        remove(&path,"fixture",true,|v| v==b"synthetic").unwrap();
++        assert!(!a.exists() && !b.exists() && c.exists());
++        remove(&path,"another",true,|v| v==b"synthetic").unwrap();
++        fs::remove_dir(&other).unwrap();
++        fs::remove_dir(&path).unwrap();
++    }
++}
++

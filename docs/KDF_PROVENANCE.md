@@ -1,4 +1,12 @@
-# KDF provenance — unmodified upstream candidate
+# Windows v0.1.9 engine provenance
+
+Both KDF executables are modified community builds. The [8762 manifest](../artifacts/kdf/windows.lock.json) and [6133 manifest](../artifacts/kdf/windows-6133.lock.json) record the source revisions, executable hashes and source archive hashes.
+
+The [release](https://github.com/internauta1/LitecoincashDex/releases/tag/v0.1.9) contains complete source archives. See the [change records and build instructions](../tool/windows/kdf-patches/README.md) for both patches. The 8762 archive includes the additional Windows deletion fix. The 6133 binary is unchanged from v0.1.8. Original notices are preserved under LICENSES/KDF and LICENSES/KDF-6133.
+
+## Historical reference for the upstream 8762 engine
+
+The following information describes a previous unmodified build, before the community changes.
 
 This candidate selects the official Windows x64 **v2.4.0-beta** engine, revision
 `c800ea03f12dab33d2dc04a1d858ee6da111203f`. It excludes the later community

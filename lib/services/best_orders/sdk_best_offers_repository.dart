@@ -1,3 +1,4 @@
+import 'package:web_dex/services/dex_network/network_session.dart';
 import 'package:komodo_defi_sdk/komodo_defi_sdk.dart';
 import 'dart:async';
 import 'package:komodo_defi_rpc_methods/komodo_defi_rpc_methods.dart' as rpc;
@@ -14,18 +15,20 @@ class SharedBestOffersRepository implements BestOffersRepository {
   final Future<rpc.BestOrdersResponse> Function(BestOffersQuery) request;
   final int Function() currentGeneration;
   final Duration timeout;
-  final _inFlight = <String, Future<BestOffersSnapshot>>{};
+  final _inFlight = <(int, String), Future<BestOffersSnapshot>>{};
   @override
   Future<BestOffersSnapshot> fetch(BestOffersQuery query) {
     if (currentGeneration() != query.generation) {
       throw StateError('Session changed');
     }
-    var task = _inFlight[query.key];
+    final market = DexNetworkSession.instance.generation;
+    final key = (market, query.key);
+    var task = _inFlight[key];
     if (task == null) {
-      task = _load(query);
-      _inFlight[query.key] = task;
+      task = _load(query, market);
+      _inFlight[key] = task;
       void release() {
-        if (identical(_inFlight[query.key], task)) _inFlight.remove(query.key);
+        if (identical(_inFlight[key], task)) _inFlight.remove(key);
       }
 
       unawaited(
@@ -39,9 +42,10 @@ class SharedBestOffersRepository implements BestOffersRepository {
     return task.timeout(timeout);
   }
 
-  Future<BestOffersSnapshot> _load(BestOffersQuery query) async {
+  Future<BestOffersSnapshot> _load(BestOffersQuery query, int market) async {
     final result = await request(query);
-    if (currentGeneration() != query.generation) {
+    if (market != DexNetworkSession.instance.generation ||
+        currentGeneration() != query.generation) {
       throw StateError('Session changed');
     }
     return BestOffersSnapshot.fromRpc(query, result);

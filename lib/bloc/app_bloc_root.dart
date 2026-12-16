@@ -188,7 +188,7 @@ class AppBlocRoot extends StatelessWidget {
         ),
         RepositoryProvider(
           create: (_) => _shutdownOwned(
-            OrderbookBloc(sdk: komodoDefiSdk),
+            OrderbookBloc(sdk: komodoDefiSdk, trading: tradingEntitiesBloc),
             (value) => value.dispose(),
           ),
         ),

@@ -1,7 +1,8 @@
+import 'package:web_dex/bloc/cex_market_data/common/daily_usd_prices.dart';
 import 'package:decimal/decimal.dart';
 import 'package:komodo_defi_sdk/komodo_defi_sdk.dart';
 import 'package:komodo_defi_types/komodo_defi_types.dart';
-import 'package:logging/logging.dart';
+import 'package:web_dex/bloc/cex_market_data/common/chart_coverage.dart';
 import 'package:web_dex/bloc/cex_market_data/profit_loss/extensions/profit_loss_transaction_extension.dart';
 import 'package:web_dex/bloc/cex_market_data/profit_loss/models/price_stamped_transaction.dart';
 import 'package:web_dex/bloc/cex_market_data/profit_loss/models/profit_loss.dart';
@@ -10,7 +11,6 @@ class ProfitLossCalculator {
   ProfitLossCalculator(this._sdk);
 
   final KomodoDefiSdk _sdk;
-  final Logger _log = Logger('ProfitLossCalculator');
 
   /// Get the running profit/loss for a coin based on the transactions.
   /// ProfitLoss = Proceeds - CostBasis
@@ -33,13 +33,19 @@ class ProfitLossCalculator {
       return <ProfitLoss>[];
     }
 
-    transactions.sort((a, b) => a.timestamp.compareTo(b.timestamp));
+    transactions = List.of(transactions)
+      ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
 
     final todayAtMidnight = _getDateAtMidnight(DateTime.now());
     final transactionDates = _getTransactionDates(transactions);
-    final coinUsdPrices = await _sdk.marketData.fiatPriceHistory(
-      coinId,
-      transactionDates,
+    final coinUsdPrices = await DailyUsdPrices.shared.read(
+      ticker: coinId.id,
+      paprikaId: coinId.symbol.coinPaprikaId,
+      currency: fiatCoinId,
+      dates: transactionDates,
+      primary: () => ChartPriceQueue.forSdk(
+        _sdk,
+      ).read(() => _sdk.marketData.fiatPriceHistory(coinId, transactionDates)),
     );
     final currentPrice =
         coinUsdPrices[todayAtMidnight] ?? coinUsdPrices.values.last;
@@ -58,19 +64,16 @@ class ProfitLossCalculator {
     return transactions.map((transaction) {
       final DateTime midnightDate = _getDateAtMidnight(transaction.timestamp);
       final Decimal? usdPrice = usdPrices[midnightDate];
-      if (usdPrice == null) {
-        _log.warning(
-          'No USD price found for transaction ${transaction.id} '
-          'at $midnightDate. Available prices: ${usdPrices.keys}',
-        );
-        throw Exception('No USD price found for transaction ${transaction.id}');
-      }
+      if (usdPrice == null) throw ChartIssue.prices;
       return UsdPriceStampedTransaction(transaction, usdPrice.toDouble());
     }).toList();
   }
 
   List<DateTime> _getTransactionDates(List<Transaction> transactions) {
-    return transactions.map((tx) => tx.timestamp).toList()..add(DateTime.now());
+    return {
+      for (final tx in transactions) _getDateAtMidnight(tx.timestamp),
+      _getDateAtMidnight(DateTime.now()),
+    }.toList();
   }
 
   DateTime _getDateAtMidnight(DateTime date) {
@@ -112,7 +115,7 @@ class ProfitLossCalculator {
     UsdPriceStampedTransaction transaction,
   ) {
     final newHolding = (
-      holdings: transaction.amount.toDouble(),
+      holdings: transaction.amount,
       price: transaction.priceUsd,
     );
     return _ProfitLossState(
@@ -127,31 +130,19 @@ class ProfitLossCalculator {
     _ProfitLossState state,
     UsdPriceStampedTransaction transaction,
   ) {
-    if (state.currentHoldings < transaction.amount.toDouble()) {
-      throw Exception('Attempting to sell more than currently held');
-    }
-
-    // Balance change is negative for sales, so we use the abs value to
-    // calculate the cost basis (formula assumes positive "total" value).
-    var remainingToSell = transaction.amount.toDouble().abs();
+    var remaining = transaction.amount.abs();
     var costBasis = 0.0;
-    final newHoldings = List<({double holdings, double price})>.from(
-      state.holdings,
-    );
-
-    while (remainingToSell > 0) {
-      final oldestBuy = newHoldings.first.holdings;
-      if (oldestBuy <= remainingToSell) {
+    final newHoldings = [...state.holdings];
+    while (remaining > Decimal.zero) {
+      if (newHoldings.isEmpty) throw ChartIssue.lots;
+      final lot = newHoldings.first;
+      final used = lot.holdings <= remaining ? lot.holdings : remaining;
+      costBasis += used.toDouble() * lot.price;
+      remaining -= used;
+      if (used == lot.holdings) {
         newHoldings.removeAt(0);
-        costBasis += oldestBuy * state.holdings.first.price;
-        remainingToSell -= oldestBuy;
       } else {
-        newHoldings[0] = (
-          holdings: newHoldings[0].holdings - remainingToSell,
-          price: newHoldings[0].price,
-        );
-        costBasis += remainingToSell * state.holdings.first.price;
-        remainingToSell = 0;
+        newHoldings[0] = (holdings: lot.holdings - used, price: lot.price);
       }
     }
 
@@ -202,12 +193,12 @@ class UnRealisedProfitLossCalculator extends ProfitLossCalculator {
 
 class _ProfitLossState {
   _ProfitLossState({
-    List<({double holdings, double price})>? holdings,
+    List<({Decimal holdings, double price})>? holdings,
     this.realizedProfitLoss = 0.0,
     this.totalInvestment = 0.0,
     this.currentHoldings = 0.0,
   }) : holdings = holdings ?? [];
-  final List<({double holdings, double price})> holdings;
+  final List<({Decimal holdings, double price})> holdings;
   final double realizedProfitLoss;
   final double totalInvestment;
   final double currentHoldings;

@@ -161,7 +161,7 @@ class KdfOperationsLocalExecutable implements IKdfOperations {
       final file = File(executablePath);
       if (!p.equals(await file.resolveSymbolicLinks(), file.absolute.path) ||
           (await sha256.bind(file.openRead()).first).toString() !=
-              '046937440ce20cec2327c5704f79114407e8e71c67ef00641272db41fbad2fbc') {
+              '032fb85a978c65dfb4c838d2b3c38ff9819eb734781628467d39364b9e3c347d') {
         throw StateError('8762 executable identity mismatch');
       }
     }

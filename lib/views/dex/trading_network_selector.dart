@@ -7,7 +7,7 @@ import 'package:web_dex/blocs/maker_form_bloc.dart';
 import 'package:web_dex/blocs/orderbook_bloc.dart';
 import 'package:web_dex/services/dex_network/network_session.dart';
 import 'package:web_dex/services/dex_network/network_operations.dart'
-    show SecondaryMarketUnavailable;
+    show MarketBotActive, SecondaryMarketUnavailable;
 import 'common/dex_text_button.dart';
 import 'package:web_dex/common/screen.dart' show isMobile;
 
@@ -31,9 +31,11 @@ class _TradingNetworkSelectorState extends State<TradingNetworkSelector> {
     final auth = context.read<AuthBloc>().state;
     if ((!session.parallel && auth.isSignedIn) || auth.isLoading) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Text(
-            'Log out before changing the trading network. Complete pending swaps first.',
+            auth.isLoading
+                ? 'Please wait for the wallet to finish connecting.'
+                : 'Log out before changing the trading network. Complete pending swaps first.',
           ),
         ),
       );
@@ -44,10 +46,18 @@ class _TradingNetworkSelectorState extends State<TradingNetworkSelector> {
     final maker = context.read<MakerFormBloc>();
     final taker = context.read<TakerBloc>();
     try {
+      // A refused parallel switch must leave the order and book intact.
+      if (session.parallel) await session.select(target);
       await orderbook.resetNetwork();
       maker.clear();
       taker.add(TakerClear());
-      await session.select(target);
+      if (!session.parallel) await session.select(target);
+    } on MarketBotActive catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.message)));
+      }
     } on SecondaryMarketUnavailable {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

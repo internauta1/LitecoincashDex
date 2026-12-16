@@ -32,7 +32,12 @@ void main() {
         addTearDown(changes.close);
         final original = routingState.selectedMenu;
         addTearDown(() => routingState.selectedMenu = original);
-        final bot = MarketMakerBotSettings.initial();
+        final initial = MarketMakerBotSettings.initial();
+        const trial = bool.fromEnvironment('LCC_NEXT_DOC_TRIAL');
+        expect(initial.isMMBotEnabled, trial);
+        expect(initial.saveOrdersBetweenLaunches, !trial);
+        expect(initial.tradeCoinPairConfigs, isEmpty);
+        final bot = initial.copyWith(isMMBotEnabled: false);
         var state = SettingsState(
           themeMode: ThemeMode.dark,
           mmBotSettings: bot,

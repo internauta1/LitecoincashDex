@@ -8,6 +8,8 @@ import 'package:web_dex/bloc/system_health/system_health_bloc.dart';
 import 'package:web_dex/bloc/trading_status/trading_status_bloc.dart';
 import 'package:web_dex/blocs/maker_form_bloc.dart';
 import 'package:web_dex/generated/codegen_loader.g.dart';
+import 'package:web_dex/services/dex_network/market_address.dart'
+    show isTestMarketPair;
 import 'package:web_dex/model/coin.dart';
 
 class MakerFormTradeButton extends StatelessWidget {
@@ -34,10 +36,23 @@ class MakerFormTradeButton extends StatelessWidget {
               stream: makerFormBloc.outBuyCoin,
               builder: (context, buySnapshot) {
                 final tradingState = context.watch<TradingStatusBloc>().state;
-                final isTradingEnabled = tradingState.canTradeAssets([
-                  sellSnapshot.data?.id,
-                  buySnapshot.data?.id,
-                ]);
+                final testPairRequired =
+                    const bool.fromEnvironment('LCC_NEXT_DOC_TRIAL') &&
+                    !isTestMarketPair(
+                      sellSnapshot.data?.abbr,
+                      buySnapshot.data?.abbr,
+                    );
+                final isTradingEnabled =
+                    !testPairRequired &&
+                    tradingState.canTradeAssets([
+                      sellSnapshot.data?.id,
+                      buySnapshot.data?.id,
+                    ]);
+                final buttonText = testPairRequired
+                    ? 'Use DOC / MARTY'
+                    : isTradingEnabled
+                    ? LocaleKeys.makeOrder.tr()
+                    : LocaleKeys.tradingDisabled.tr();
 
                 return StreamBuilder<bool>(
                   initialData: makerFormBloc.inProgress,
@@ -50,9 +65,7 @@ class MakerFormTradeButton extends StatelessWidget {
                       opacity: disabled ? 0.8 : 1,
                       child: UiPrimaryButton(
                         key: const Key('make-order-button'),
-                        text: isTradingEnabled
-                            ? LocaleKeys.makeOrder.tr()
-                            : LocaleKeys.tradingDisabled.tr(),
+                        text: buttonText,
                         prefix: inProgress
                             ? Padding(
                                 padding: const EdgeInsets.only(right: 4),
@@ -67,9 +80,7 @@ class MakerFormTradeButton extends StatelessWidget {
                               )
                             : null,
                         child: _DexTradeButtonContent(
-                          text: isTradingEnabled
-                              ? LocaleKeys.makeOrder.tr()
-                              : LocaleKeys.tradingDisabled.tr(),
+                          text: buttonText,
                           prefix: inProgress
                               ? Padding(
                                   padding: const EdgeInsets.only(right: 4),

@@ -1,5 +1,7 @@
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
+import 'confirm_bot_start.dart';
+import 'package:web_dex/services/dex_network/network_session.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:komodo_ui_kit/komodo_ui_kit.dart';
 import 'package:web_dex/bloc/dex_tab_bar/dex_tab_bar_bloc.dart';
@@ -220,7 +222,7 @@ class _MobileWidget extends StatelessWidget {
 }
 
 class _SimplifiedTradingBotControls extends StatelessWidget {
-  const _SimplifiedTradingBotControls({super.key});
+  const _SimplifiedTradingBotControls();
 
   @override
   Widget build(BuildContext context) {
@@ -247,15 +249,14 @@ class _SimplifiedTradingBotControls extends StatelessWidget {
                   textStyle: const TextStyle(fontSize: 12),
                   onPressed:
                       botState.isUpdating ||
-                          orderListState.makerBotOrders.isEmpty
+                          (orderListState.makerBotOrders.isEmpty &&
+                              !(originalBotEnabled && botState.isRunning))
                       ? null
                       : botState.isRunning
                       ? () => context.read<MarketMakerBotBloc>().add(
                           const MarketMakerBotStopRequested(),
                         )
-                      : () => context.read<MarketMakerBotBloc>().add(
-                          const MarketMakerBotStartRequested(),
-                        ),
+                      : () => confirmBotStart(context,orderListState.makerBotOrders),
                 ),
               ],
             );

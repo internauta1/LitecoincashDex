@@ -12,6 +12,8 @@ import 'package:web_dex/bloc/taker_form/taker_state.dart';
 import 'package:web_dex/bloc/trading_status/trading_status_bloc.dart';
 import 'package:web_dex/common/screen.dart';
 import 'package:web_dex/generated/codegen_loader.g.dart';
+import 'package:web_dex/services/dex_network/market_address.dart'
+    show isTestMarketPair;
 import 'package:web_dex/shared/ui/ui_light_button.dart';
 import 'package:web_dex/shared/widgets/connect_wallet/connect_wallet_wrapper.dart';
 import 'package:web_dex/views/dex/common/form_plate.dart';
@@ -149,10 +151,20 @@ class TradeButton extends StatelessWidget {
             ? null
             : coinsRepo.getCoin(takerState.selectedOrder!.coin);
 
-        final isTradingEnabled = tradingStatusState.canTradeAssets([
-          takerState.sellCoin?.id,
-          buyCoin?.id,
-        ]);
+        final testPairRequired =
+            const bool.fromEnvironment('LCC_NEXT_DOC_TRIAL') &&
+            !isTestMarketPair(takerState.sellCoin?.abbr, buyCoin?.abbr);
+        final isTradingEnabled =
+            !testPairRequired &&
+            tradingStatusState.canTradeAssets([
+              takerState.sellCoin?.id,
+              buyCoin?.id,
+            ]);
+        final buttonText = testPairRequired
+            ? 'Use DOC / MARTY'
+            : isTradingEnabled
+            ? LocaleKeys.swapNow.tr()
+            : LocaleKeys.tradingDisabled.tr();
 
         return BlocSelector<TakerBloc, TakerState, bool>(
           selector: (state) => state.inProgress,
@@ -163,14 +175,10 @@ class TradeButton extends StatelessWidget {
               opacity: disabled ? 0.8 : 1,
               child: UiPrimaryButton(
                 key: const Key('take-order-button'),
-                text: isTradingEnabled
-                    ? LocaleKeys.swapNow.tr()
-                    : LocaleKeys.tradingDisabled.tr(),
+                text: buttonText,
                 prefix: inProgress ? const TradeButtonSpinner() : null,
                 child: _DexTradeButtonContent(
-                  text: isTradingEnabled
-                      ? LocaleKeys.swapNow.tr()
-                      : LocaleKeys.tradingDisabled.tr(),
+                  text: buttonText,
                   prefix: inProgress ? const TradeButtonSpinner() : null,
                 ),
                 onPressed: disabled || !isTradingEnabled

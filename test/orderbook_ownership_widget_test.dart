@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:ui' show PointerDeviceKind;
+import 'package:web_dex/services/dex_network/network_session.dart';
 
 import 'package:app_theme/app_theme.dart';
 import 'package:flutter/material.dart';
@@ -35,6 +37,105 @@ Order _order(OrderDirection side, {String? id = ownUuid}) => Order(
 );
 
 void main() {
+  for (final network in DexNetwork.values) {
+    for (final side in OrderDirection.values) {
+      testWidgets('hover cancellation ${network.netId} ${side.name}', (
+        tester,
+      ) async {
+        final market = DexNetworkSession.instance;
+        final previous = market.network;
+        final generation = market.generation;
+        addTearDown(() {
+          market.network = previous;
+          market.generation = generation;
+        });
+        market.network = network;
+        final trading = _Trading();
+        var allowed = true;
+        var selected = false;
+        final pending = Completer<String?>();
+        when(() => trading.canCancelOrder(ownUuid)).thenAnswer((_) => allowed);
+        when(
+          () => trading.cancelOrder(ownUuid),
+        ).thenAnswer((_) => pending.future);
+        Future<void> show(bool own, {String? id = ownUuid}) async {
+          await tester.pumpWidget(
+            RepositoryProvider<TradingEntitiesBloc>.value(
+              value: trading,
+              child: MaterialApp(
+                theme: theme.global.dark,
+                home: Scaffold(
+                  body: SizedBox(
+                    width: 280,
+                    child: OrderbookTableItem(
+                      _order(side, id: id),
+                      key: ValueKey(id),
+                      isOwnOrder: own,
+                      volumeFraction: 0.5,
+                      onClick: (_) => selected = true,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+        }
+
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer(location: const Offset(450, 200));
+        addTearDown(mouse.removePointer);
+        final close = find.byIcon(Icons.close);
+        Future<void> hover(bool inside) async {
+          await mouse.moveTo(
+            inside ? const Offset(50, 10) : const Offset(450, 200),
+          );
+          await tester.pump();
+        }
+
+        await show(false);
+        await hover(true);
+        expect(close, findsNothing);
+        await hover(false);
+        await show(true, id: orderPreviewUuid);
+        await hover(true);
+        expect(close, findsNothing);
+        await hover(false);
+        await show(true);
+        expect(close, findsNothing);
+        allowed = false;
+        await hover(true);
+        expect(close, findsNothing);
+        await hover(false);
+        allowed = true;
+        await hover(true);
+        expect(close, findsOneWidget);
+        market.generation++;
+        await tester.tap(close);
+        verifyNever(() => trading.cancelOrder(any()));
+        await hover(false);
+        expect(close, findsNothing);
+        await hover(true);
+        allowed = false;
+        await tester.tap(close);
+        verifyNever(() => trading.cancelOrder(any()));
+        allowed = true;
+        await hover(false);
+        await hover(true);
+        await mouse.moveTo(tester.getCenter(close));
+        await tester.pump();
+        await tester.tap(close);
+        await tester.pump();
+        expect(close, findsNothing);
+        expect(selected, isFalse);
+        verify(() => trading.cancelOrder(ownUuid)).called(1);
+        pending.complete('Cancellation failed');
+        await tester.pumpAndSettle();
+        expect(find.text('Cancellation failed'), findsOneWidget);
+      });
+    }
+  }
+
   test(
     'same pair retains snapshot across price updates and switches atomically',
     () {

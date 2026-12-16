@@ -2,6 +2,9 @@ import 'package:komodo_defi_types/komodo_defi_types.dart' show PubkeyInfo;
 import 'package:rational/rational.dart';
 import 'network_operations.dart';
 
+bool isTestMarketPair(Object? base, Object? rel) =>
+    (base == 'DOC' && rel == 'MARTY') || (base == 'MARTY' && rel == 'DOC');
+
 const manualTradingCoins = {'LCC', 'LCC-segwit', 'LTC', 'LTC-segwit', 'VAL'};
 
 Set<String> _tradableHdCoins = {};

@@ -1,3 +1,7 @@
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:web_dex/blocs/trading_entities_bloc.dart';
+import 'package:web_dex/model/trading_entity_id.dart';
+import 'package:web_dex/services/dex_network/network_session.dart';
 import 'package:app_theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -61,7 +65,85 @@ class _OrderbookTableItemState extends State<OrderbookTableItem> {
     return _buildItem();
   }
 
+  int? _hoverGeneration;
+  bool _pending = false;
+
   Widget _buildItem() {
+    final id = normalizeTradingEntityUuid(widget.order.uuid);
+    if (!_isOwnOrder || id == null) return _buildRow();
+    final market = DexNetworkSession.instance;
+    final generation = _hoverGeneration;
+    final trading = generation == null
+        ? null
+        : context.read<TradingEntitiesBloc?>();
+    final show =
+        generation != null &&
+        market.canSubmit(generation) &&
+        trading != null &&
+        trading.canCancelOrder(id);
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hoverGeneration = market.generation),
+      onExit: (_) => setState(() => _hoverGeneration = null),
+      child: Row(
+        children: [
+          Expanded(child: _buildRow()),
+          if (_pending)
+            const SizedBox.square(
+              dimension: 21,
+              child: Center(child: UiSpinner(width: 12, height: 12)),
+            )
+          else if (show)
+            Tooltip(
+              message: LocaleKeys.cancelOrder.tr(),
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  key: ValueKey('cancel-book-$id'),
+                  borderRadius: BorderRadius.circular(4),
+                  onTap: () => _cancel(trading, id, generation),
+                  child: SizedBox.square(
+                    dimension: 21,
+                    child: Icon(
+                      Icons.close,
+                      size: 16,
+                      color: theme.custom.asksColor,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _cancel(
+    TradingEntitiesBloc trading,
+    String id,
+    int generation,
+  ) async {
+    final market = DexNetworkSession.instance;
+    if (_pending ||
+        !_isOwnOrder ||
+        normalizeTradingEntityUuid(widget.order.uuid) != id ||
+        !market.canSubmit(generation) ||
+        !trading.canCancelOrder(id)) {
+      return;
+    }
+    setState(() => _pending = true);
+    try {
+      final error = await trading.cancelOrder(id);
+      if (mounted && error != null && market.canSubmit(generation)) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error)));
+      }
+    } finally {
+      if (mounted) setState(() => _pending = false);
+    }
+  }
+
+  Widget _buildRow() {
     return Material(
       type: MaterialType.transparency,
       child: InkWell(
