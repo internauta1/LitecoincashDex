@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:web_dex/bloc/app_shutdown.dart';
 import 'package:flutter/foundation.dart';
 import 'network_operations.dart';
+import 'update_guard.dart';
 export 'network_operations.dart' show DexNetwork;
 
 const originalBotEnabled =
@@ -54,8 +55,35 @@ class DexNetworkSession extends ChangeNotifier {
   }
 
   int _manualSubmissions = 0;
+  Future<void> Function()? verifyUpdateSafety;
+  bool _installing = false;
+
+  /// Reserve both markets before the final live check. Hold the reservation
+  /// across shutdown so no UI or bot submission can slip through.
+  Future<void> reserveUpdate() async {
+    if (_installing || switching || !ready || _manualSubmissions != 0 ||
+        appShutdown.isClosing) throw busyMarket;
+    if (botActive) throw busyBot;
+    final check = verifyUpdateSafety;
+    if (!parallel || check == null) throw checkBlocked;
+    final epoch = generation;
+    _installing = true;
+    try {
+      await check();
+      if (botActive) throw busyBot;
+      if (epoch != generation || !ready || switching || appShutdown.isClosing ||
+          !identical(check, verifyUpdateSafety)) throw checkBlocked;
+    } catch (_) {
+      _installing = false;
+      rethrow;
+    }
+  }
+
+  void releaseUpdate() => _installing = false;
+
   bool canSubmit(int reviewedGeneration) =>
       ready &&
+      !_installing &&
       !switching &&
       !appShutdown.isClosing &&
       reviewedGeneration == generation;
@@ -79,6 +107,7 @@ class DexNetworkSession extends ChangeNotifier {
   }
 
   Future<void> select(DexNetwork target) async {
+    if (_installing) throw busyMarket;
     if (appShutdown.isClosing) throw StateError('Application is closing');
     if (_manualSubmissions != 0)
       throw StateError('Order submission in progress');

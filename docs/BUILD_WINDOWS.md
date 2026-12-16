@@ -38,5 +38,16 @@ block. The two modes must not be mixed in the same distributed folder. Use separ
 to mix engine modes or rebuild an output containing a running process. Verify
 each complete package manifest.
 
-No code signing or installation is performed by the build. No auto-updater or
-upstream Gleec release may replace this community distribution.
+The build does not sign or install the application. The original upstream update service remains disabled.
+
+## Portable updates
+
+The production script uses the Windows .NET Framework 4.8 compiler to build `LccUpdate.exe` and embeds its SHA-256 in the Flutter application. Keep that exact helper with its matching application. Validation and manual test profiles do not enable updating.
+
+In the portable ZIP, include the helper beside the runner and cover it in `HASHES.json`. Preserve the production `BUILD_INFO.json` and both engine hashes. Use the filename `LitecoinCashDEXNext-vX.Y.Z-Windows-x64.zip` and exactly one line with its SHA-256, two spaces and its filename in `SHA256SUMS`. Publish both as release assets. Before publishing, run the following command using the actual ZIP path and digest.
+
+```powershell
+python tool/windows/check_update_package.py $zipPath $expectedSHA256
+```
+
+The check compiles the installer validation code and extracts into temporary storage. It does not launch any package executable. Checksums rely on the release repository. Protect the repository and release permissions accordingly.

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:web_dex/services/gleec_market_unavailable.dart'
     if (dart.library.io) 'package:web_dex/services/gleec_market.dart';
 import 'package:web_dex/bloc/app_shutdown.dart';
+import 'package:web_dex/services/windows_update/restart.dart';
 import 'dart:io'
     if (dart.library.js_interop) 'window_close_handler_exit_stub.dart';
 
@@ -117,6 +118,9 @@ class _WindowCloseHandlerState extends State<WindowCloseHandler>
   /// Handles the window close event.
   /// Returns true if the window should close, false otherwise.
   Future<bool> _handleWindowClose() async {
+    if (defaultTargetPlatform == TargetPlatform.windows && UpdateRestart.pending) {
+      return UpdateRestart.finish(_disposeSDKIfNeeded);
+    }
     final context =
         scaffoldKey.currentContext ?? (mounted ? this.context : null);
 
@@ -189,6 +193,10 @@ class _WindowCloseHandlerState extends State<WindowCloseHandler>
       _hasSdkBeenDisposed = true;
     } catch (_) {
       await log('Windows close: service disposal failed');
+      if (UpdateRestart.pending) {
+        _closeAttempt = null;
+        return false;
+      }
     }
     return true;
   }

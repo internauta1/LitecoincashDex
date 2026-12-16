@@ -104,6 +104,7 @@ KomodoDefiSdk createTradingSdk({
     );
     DexNetworkSession.instance
       ..botReserved = (() => transport.botReserved)
+      ..verifyUpdateSafety = (() => transport.checkUpdateSafety(host.rpcPassword))
       ..parallel = true
       ..transition = transport.select
       ..warmup = null;

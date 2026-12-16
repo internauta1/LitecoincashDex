@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:web_dex/bloc/version_info/version_info_bloc.dart';
 import 'package:web_dex/generated/codegen_loader.g.dart';
 import 'package:web_dex/shared/widgets/copied_text.dart';
+import 'windows_update_stub.dart' if (dart.library.io) 'windows_update_button.dart';
 
 class AppVersionNumber extends StatelessWidget {
   const AppVersionNumber({super.key});
@@ -24,6 +25,8 @@ class AppVersionNumber extends StatelessWidget {
                     label: LocaleKeys.version.tr(),
                     value: state.appVersion!,
                   ),
+                if (state.appVersion != null)
+                  WindowsUpdateButton(version: state.appVersion!),
                 if (state.buildDate != null)
                   _MetadataRow(
                     label: LocaleKeys.buildDate.tr(),

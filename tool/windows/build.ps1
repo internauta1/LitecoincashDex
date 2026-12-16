@@ -77,8 +77,18 @@ try {
       '--dart-define=LCC_NEXT_SSE_DIAGNOSTICS=true',
       '--dart-define=LCC_NEXT_TEST_ROOT=E:\codex\LitecoinCashDEX-Next\.isolated-testing\mission-20261103')
   }else{$arguments+=@('--target=lib/main.dart','--dart-define=LCC_NEXT_DUAL_NETWORK=true','--dart-define=LCC_NEXT_VERIFIED_TOKEN_PAYMENTS=true','--dart-define=LCC_NEXT_ORIGINAL_BOT=true')}
+  if($Mode -eq 'Production'){
+    $updater=[IO.Path]::GetFullPath((Join-Path $root 'build/windows/LccUpdate.exe'))
+    $null=New-Item -ItemType Directory -Force -Path (Split-Path $updater)
+    & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ /warnaserror+ /r:System.IO.Compression.dll /r:System.Runtime.Serialization.dll /r:System.Windows.Forms.dll "/out:$updater" "$PSScriptRoot\PortableInstaller.cs"
+    if($LASTEXITCODE -ne 0){throw 'Could not build the Windows updater'}
+    $arguments+="--dart-define=LCC_NEXT_INSTALLER_SHA256=$((Get-FileHash $updater).Hash)"
+  }
   & $flutter.Source @arguments
   if($LASTEXITCODE -ne 0){throw 'Windows Release compilation failed'}
+  if($Mode -eq 'Production'){
+    Copy-Item -LiteralPath $updater -Destination (Join-Path $root 'build/windows/x64/runner/Release/LccUpdate.exe')
+  }
   & python (Join-Path $PSScriptRoot 'verify_sources.py')
   if($LASTEXITCODE -ne 0){throw 'Build changed the reviewed SDK/static assets'}
   $output=Join-Path $root 'build/windows/x64/runner/Release'

@@ -5,6 +5,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:web_dex/app_config/app_config.dart' show scaffoldKey;
 import 'package:web_dex/bloc/app_shutdown.dart';
 import 'package:web_dex/sdk/widgets/window_close_handler.dart';
+import 'package:web_dex/services/dex_network/network_session.dart';
+import 'package:web_dex/services/windows_update/release.dart';
+import 'package:web_dex/services/windows_update/restart.dart';
 
 class _WalletProbe extends StatefulWidget {
   const _WalletProbe(this.events);
@@ -74,6 +77,62 @@ void main() {
       home: Scaffold(key: scaffoldKey, body: _WalletProbe(events)),
     ),
   );
+
+  for (final fail in [false, true]) {
+    testWidgets(
+      'An update only authorises installation after a successful shutdown (failure=$fail)',
+      (tester) async {
+        final events = <String>[];
+        final markets = DexNetworkSession.instance;
+        markets
+          ..parallel = true
+          ..verifyUpdateSafety = (() async => events.add('idle'));
+        addTearDown(() {
+          markets
+            ..parallel = false
+            ..verifyUpdateSafety = null;
+        });
+        final gate = Completer<void>();
+        await tester.pumpWidget(
+          host(AppShutdown(), events, () async {
+            await gate.future;
+            if (fail) throw StateError('test');
+            events.add('closed');
+          }),
+        );
+        final restart = UpdateRestart.request(
+          () async => events.add('install'),
+        );
+        final checked = fail
+            ? expectLater(restart, throwsA(isA<UpdateProblem>()))
+            : restart;
+        await tester.pump();
+        expect(platformCalls, contains('closeWindow'));
+        binding.defaultBinaryMessenger.handlePlatformMessage(
+          'flutter_window_close_notification',
+          codec.encodeMethodCall(const MethodCall('onWindowClose')),
+          (_) {},
+        );
+        await tester.pump();
+        expect(events, ['wallet mounted', 'idle']);
+        expect(markets.canSubmit(markets.generation), isFalse);
+        expect(find.text('Do you really want to quit?'), findsNothing);
+        gate.complete();
+        await tester.pump();
+        await tester.pump();
+        await checked;
+        expect(events, [
+          'wallet mounted',
+          'idle',
+          if (!fail) ...['closed', 'install'],
+        ]);
+        expect(platformCalls.contains('destroyWindow'), !fail);
+        expect(UpdateRestart.pending, isFalse);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    );
+  }
 
   testWidgets(
     'Windows X keeps the wallet on Cancel, then waits for SDK on Yes',

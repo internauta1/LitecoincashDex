@@ -3,6 +3,7 @@ import 'token_swap_guard.dart';
 import 'market_quotes.dart';
 import 'login_markets.dart';
 import 'native_bot_guard.dart';
+import 'update_guard.dart';
 import 'package:web_dex/bloc/app_shutdown.dart';
 import 'package:komodo_defi_framework/komodo_defi_framework.dart';
 import 'network_operations.dart';
@@ -28,6 +29,25 @@ class ParallelMarketOperations implements IKdfOperations {
   final bool nativeBot;
   NativeBotGuard _nativeGuard = NativeBotGuard();
   bool get botReserved => _nativeGuard.active;
+
+  Future<void> checkUpdateSafety(String primaryPassword) async {
+    final epoch = _sessionGeneration;
+    if (_disposed || !_secondaryReady) throw checkBlocked;
+    if (botReserved || _testBotActive) throw busyBot;
+    Future<Map<String, dynamic>> active(IKdfOperations engine, String password) =>
+        engine.mm2Rpc({
+          'method': 'active_swaps',
+          'mmrpc': '2.0',
+          'userpass': password,
+          'params': {'include_status': false},
+        });
+    await verifyIdleMarkets(
+      () => active(primary, primaryPassword),
+      () => active(secondary, secondaryConfig.rpcPassword),
+    );
+    if (_disposed || !_secondaryReady || epoch != _sessionGeneration) throw checkBlocked;
+    if (botReserved || _testBotActive) throw busyBot;
+  }
   final void Function(String)? onMarketDiagnostic;
   bool _testBotActive = false;
   bool _testCoinsVerified = false;

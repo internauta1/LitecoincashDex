@@ -50,10 +50,26 @@ class SettingsMenu extends StatelessWidget {
                       .toList(),
                 ),
               ),
-              if (!isMobile) const Spacer(),
-              const HiddenWithoutWallet(child: SettingsLogoutButton()),
-              if (isMobile) const Spacer(),
-              const AppVersionNumber(),
+              if (!isMobile)
+                const Expanded(
+                  child: Align(
+                    alignment: Alignment.bottomLeft,
+                    child: SingleChildScrollView(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          HiddenWithoutWallet(child: SettingsLogoutButton()),
+                          AppVersionNumber(),
+                        ],
+                      ),
+                    ),
+                  ),
+                )
+              else ...[
+                const HiddenWithoutWallet(child: SettingsLogoutButton()),
+                const Spacer(),
+                const AppVersionNumber(),
+              ],
             ],
           ),
         );

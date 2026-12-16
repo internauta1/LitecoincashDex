@@ -7,9 +7,11 @@ Project: https://github.com/internauta1/LitecoincashDex
 
 Community: https://litecoincash.com.br/
 
-## Windows v0.1.9
+## Windows v0.1.10
 
-[Download the Windows x64 portable ZIP](https://github.com/internauta1/LitecoincashDex/releases/download/v0.1.9/LitecoinCashDEXNext-v0.1.9-Windows-x64.zip) | [Release notes and checksums](https://github.com/internauta1/LitecoincashDex/releases/tag/v0.1.9)
+[Published Windows releases and checksums](https://github.com/internauta1/LitecoincashDex/releases) | [Windows update instructions](docs/releases/v0.1.10.md)
+
+Starting with v0.1.10, use **Settings → General → Check for updates** for future stable releases. Older versions require one manual upgrade.
 
 Verify the archive against SHA256SUMS, extract it into a new folder and run
 `litecoincashdexnext.exe`. This community Windows build is unsigned.
@@ -28,7 +30,7 @@ CMake/Ninja as installed with the toolchain, Git, Python 3.12 and Flutter **3.41
 Use the tagged source and both engine executables from the verified portable ZIP.
 
 ```powershell
-git clone --branch v0.1.9 --single-branch https://github.com/internauta1/LitecoincashDex.git
+git clone --branch v0.1.10 --single-branch https://github.com/internauta1/LitecoincashDex.git
 Set-Location LitecoincashDex
 ./tool/windows/build.ps1 -Mode Production -KdfFile 'C:\build-inputs\mm2_lccnext_8762.exe' -GleecKdfFile 'C:\build-inputs\kdf_lccnext_6133.exe'
 ```
