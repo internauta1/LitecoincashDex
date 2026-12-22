@@ -5,6 +5,9 @@ import 'package:web_dex/bloc/coins_bloc/asset_coin_extension.dart';
 import 'package:web_dex/bloc/coins_bloc/coins_bloc.dart';
 import 'package:web_dex/bloc/coins_bloc/coins_repo.dart';
 import 'package:web_dex/bloc/settings/settings_bloc.dart';
+import 'package:web_dex/bloc/settings/settings_event.dart';
+import 'package:web_dex/shared/widgets/coin_item/coin_item.dart';
+import 'package:web_dex/shared/widgets/coin_item/coin_item_size.dart';
 import 'package:web_dex/generated/codegen_loader.g.dart';
 import 'package:web_dex/model/coin.dart';
 import 'package:web_dex/model/coin_utils.dart';
@@ -39,17 +42,28 @@ class ActiveCoinsList extends StatelessWidget {
     return BlocBuilder<CoinsBloc, CoinsState>(
       builder: (context, state) {
         final sdk = context.sdk;
-        return WalletAssetFilter(
-          coins: state.walletCoins.values.toList(),
-          searchPhrase: searchPhrase,
-          hideZero: withBalance,
-          showTestCoins: showTestCoins,
-          changes: withBalance
-              ? context.read<CoinsRepo>().balanceChanges.stream
-              : null,
-          balanceOf: (coin) => coin.lastKnownBalance(sdk)?.total,
-          builder: (context, displayedCoins) =>
-              _buildList(context, state, displayedCoins),
+        final selection = sdk.walletAssets;
+        return StreamBuilder<Set<String>>(
+          stream: selection.changes,
+          builder: (context, _) => WalletAssetFilter(
+            coins: walletAssetRows(
+              catalogue: state.coins,
+              wallet: state.walletCoins,
+              selected: selection.current,
+            ),
+            onShowAll: () => context.read<SettingsBloc>().add(
+              HideZeroBalanceAssetsChanged(hideZeroBalanceAssets: false),
+            ),
+            searchPhrase: searchPhrase,
+            hideZero: withBalance,
+            showTestCoins: showTestCoins,
+            changes: withBalance
+                ? context.read<CoinsRepo>().balanceChanges.stream
+                : null,
+            balanceOf: (coin) => coin.lastKnownBalance(sdk)?.total,
+            builder: (context, displayedCoins) =>
+                _buildList(context, state, displayedCoins),
+          ),
         );
       },
     );
@@ -73,7 +87,13 @@ class ActiveCoinsList extends StatelessWidget {
       );
     }
 
-    final sorted = sortByPriorityAndBalance(displayedCoins, context.sdk);
+    final sorted = [
+      ...sortByPriorityAndBalance(
+        displayedCoins.where((coin) => !coin.isSuspended).toList(),
+        context.sdk,
+      ),
+      ...displayedCoins.where((coin) => coin.isSuspended),
+    ];
 
     return SliverMainAxisGroup(
       slivers: [
@@ -90,6 +110,27 @@ class ActiveCoinsList extends StatelessWidget {
           itemCount: sorted.length,
           itemBuilder: (context, index) {
             final coin = sorted[index];
+            if (coin.isSuspended) {
+              return Padding(
+                key: ValueKey('wallet-unavailable-${coin.id.id}'),
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Material(
+                  color: Theme.of(context).colorScheme.surface,
+                  borderRadius: BorderRadius.circular(14),
+                  child: ListTile(
+                    title: CoinItem(coin: coin, size: CoinItemSize.large),
+                    subtitle: Text(
+                      LocaleKeys.privateKeyExportUnavailableBadge.tr(),
+                    ),
+                    trailing: TextButton(
+                      onPressed: () =>
+                          context.read<CoinsBloc>().retrySavedCoin(coin.id.id),
+                      child: Text(LocaleKeys.retryButtonText.tr()),
+                    ),
+                  ),
+                ),
+              );
+            }
 
             // Pubkeys are requested by CoinsBloc when a coin reaches the
             // active state. Dispatching from here re-fired for every row on

@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' show min;
 
 import 'package:collection/collection.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -177,6 +176,11 @@ class CoinsRepo {
   bool _isWalletAsset(AssetId id) {
     final selection = _kdfSdk.walletAssets.current;
     if (selection.contains(id.id)) return true;
+    if (legacyActivatedCoinIds(id.id).any((old) =>
+        selection.contains(old) &&
+        _kdfSdk.assets.findAssetsByConfigId(old).isEmpty)) {
+      return true;
+    }
     return selection.any(
       (ticker) => _kdfSdk.assets
           .findAssetsByConfigId(ticker)

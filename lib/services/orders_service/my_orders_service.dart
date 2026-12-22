@@ -12,6 +12,13 @@ class MyOrdersService {
 
   final Mm2Api _mm2Api;
 
+  /// Only for a read dispatched immediately after a live wallet check.
+  /// The independent bot reads below still check their own session.
+  Future<List<MyOrder>?> getOrdersForVerifiedWallet() async {
+    final response = await _mm2Api.getMyOrdersForVerifiedWallet();
+    return response == null ? null : mapMyOrdersResponseToOrders(response);
+  }
+
   Future<List<MyOrder>?> getOrders() async {
     final MyOrdersResponse? response = await _mm2Api.getMyOrders();
 

@@ -189,7 +189,7 @@ class _FakeOrdersService implements MyOrdersService {
   List<MyOrder> orders = const [];
 
   @override
-  Future<List<MyOrder>?> getOrders() async => List<MyOrder>.of(orders);
+  Future<List<MyOrder>?> getOrdersForVerifiedWallet() async => List<MyOrder>.of(orders);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

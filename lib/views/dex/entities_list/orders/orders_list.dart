@@ -45,8 +45,19 @@ class _OrdersListState extends State<OrdersList> {
             return const Center(child: UiSpinner(width: 26, height: 26));
           }
           if (status == MarketReadStatus.unavailable) {
-            return const DexErrorMessage(
-              message: 'Orders are unavailable. Retrying automatically.',
+            return Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text('Orders are unavailable. Retrying automatically.'),
+                  TextButton.icon(
+                    key: const Key('retry-orders'),
+                    onPressed: tradingEntitiesBloc.retryOrders,
+                    icon: const Icon(Icons.refresh),
+                    label: Text(LocaleKeys.retryButtonText.tr()),
+                  ),
+                ],
+              ),
             );
           }
           final orders = tradingEntitiesBloc.myOrders.toList();

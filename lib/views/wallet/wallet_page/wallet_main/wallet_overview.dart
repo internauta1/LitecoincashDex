@@ -19,6 +19,7 @@ import 'package:web_dex/shared/constants.dart';
 import 'package:web_dex/shared/utils/balance_utils.dart';
 import 'package:web_dex/shared/utils/utils.dart';
 import 'package:web_dex/views/wallet/wallet_page/wallet_main/balance_summary_widget.dart';
+import 'package:web_dex/views/wallet/wallet_page/wallet_main/wallet_asset_filter.dart';
 
 class WalletOverview extends StatefulWidget {
   const WalletOverview({
@@ -199,9 +200,18 @@ class _WalletOverviewState extends State<WalletOverview> {
               avatar: Icon(Icons.pie_chart, size: 16),
               onPressed: widget.onAssetsPressed,
               visualDensity: const VisualDensity(vertical: -4),
-              label: Text(
-                LocaleKeys.assetNumber.plural(assetCount),
-                style: Theme.of(context).textTheme.bodySmall,
+              label: StreamBuilder<Set<String>>(
+                stream: context.sdk.walletAssets.changes,
+                builder: (context, _) => Text(
+                  LocaleKeys.assetNumber.plural(
+                    walletAssetRows(
+                      catalogue: state.coins,
+                      wallet: state.walletCoins,
+                      selected: context.sdk.walletAssets.current,
+                    ).length,
+                  ),
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
               ),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),

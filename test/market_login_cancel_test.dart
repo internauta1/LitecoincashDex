@@ -13,6 +13,8 @@ import 'package:web_dex/bloc/market_maker_bot/market_maker_order_list/market_mak
 import 'package:web_dex/blocs/orderbook_bloc.dart';
 import 'package:web_dex/blocs/trading_entities_bloc.dart';
 import 'package:web_dex/mm2/mm2_api/mm2_api.dart';
+import 'package:web_dex/mm2/mm2.dart' show Mm2RpcClient;
+import 'package:web_dex/mm2/mm2_api/rpc/my_orders/my_orders_request.dart';
 import 'package:web_dex/mm2/mm2_api/rpc/cancel_order/cancel_order_request.dart';
 import 'package:web_dex/mm2/mm2_api/rpc/my_recent_swaps/my_recent_swaps_request.dart';
 import 'package:web_dex/mm2/mm2_api/rpc/my_recent_swaps/my_recent_swaps_response.dart';
@@ -30,6 +32,8 @@ class _Client extends Mock implements ApiClient {}
 class _Local extends Mock implements KomodoDefiLocalAuth {}
 
 class _Api extends Mock implements Mm2Api {}
+
+class _Rpc extends Mock implements Mm2RpcClient {}
 
 class _Orders extends Mock implements MyOrdersService {}
 
@@ -210,7 +214,7 @@ void main() {
           () => sdk.subscribeToOrderbook(base: 'LCC', rel: 'LTC'),
         ).thenAnswer((_) async => events.stream.listen((_) {}));
         when(
-          () => orders.getOrders(),
+          () => orders.getOrdersForVerifiedWallet(),
         ).thenAnswer((_) async => [order(a), order(b)]);
         when(
           () => api.getMyRecentSwaps(any()),
@@ -230,7 +234,7 @@ void main() {
         trading = TradingEntitiesBloc(sdk, api, orders)..runUpdate();
         books = OrderbookBloc(sdk: sdk, trading: trading);
         await flush();
-        verifyNever(() => orders.getOrders());
+        verifyNever(() => orders.getOrdersForVerifiedWallet());
         user = KdfUser(
           isBip39Seed: true,
           walletId: WalletId.fromName(
@@ -259,7 +263,9 @@ void main() {
         () async {
           history.complete(null);
           await flush();
-          when(() => orders.getOrders()).thenThrow(const FormatException());
+          when(
+            () => orders.getOrdersForVerifiedWallet(),
+          ).thenThrow(const FormatException());
           when(() => api.getMyRecentSwaps(any())).thenAnswer(
             (_) async => MyRecentSwapsResponse.fromJson({
               'result': {'swaps': []},
@@ -272,7 +278,9 @@ void main() {
           expect(trading.ordersStatus, MarketReadStatus.unavailable);
           expect(trading.historyStatus, MarketReadStatus.ready);
           expect(trading.myOrders, isEmpty);
-          when(() => orders.getOrders()).thenAnswer((_) async => []);
+          when(
+            () => orders.getOrdersForVerifiedWallet(),
+          ).thenAnswer((_) async => []);
           when(
             () => api.getMyRecentSwaps(any()),
           ).thenThrow(const FormatException());
@@ -283,11 +291,175 @@ void main() {
         },
       );
 
+      test(
+        'real snapshot parser receives 163 orders without a second auth queue',
+        () async {
+          final rpc = _Rpc();
+          final gate = Completer<bool>();
+          when(() => rpc.isSignedIn()).thenAnswer((_) => gate.future);
+          final claims = <String>[];
+          when(() => rpc.call(any())).thenAnswer((call) async {
+            final request = call.positionalArguments.single;
+            if (request is! MyOrdersRequest) {
+              return {
+                'result': {'swaps': []},
+              };
+            }
+            claims.add(request.method);
+            final rows = <String, dynamic>{};
+            for (var i = 0; i < 163; i++) {
+              final id =
+                  '12345678-1234-1234-1234-${i.toString().padLeft(12, '0')}';
+              rows[id] = {
+                'uuid': id,
+                'base': 'LCC',
+                'rel': 'LTC',
+                'price': '0.000035',
+                'available_amount': '2.25',
+                'max_base_vol': '2.25',
+                'min_base_vol': '0.1',
+                'created_at': 1700000000000 + i,
+                'cancellable': true,
+              };
+            }
+            return {
+              'result': {'maker_orders': rows, 'taker_orders': {}},
+            };
+          });
+          final realApi = Mm2Api(mm2: rpc, sdk: sdk);
+          final service = MyOrdersService(realApi);
+          final snapshot = TradingEntitiesBloc(sdk, realApi, service);
+          try {
+            await flush();
+            await snapshot.fetch().timeout(const Duration(seconds: 3));
+            expect(claims, ['my_orders']);
+            expect(snapshot.myOrders, hasLength(163));
+            expect(snapshot.ordersStatus, MarketReadStatus.ready);
+            verifyNever(() => rpc.isSignedIn());
+            gate.complete(false);
+            expect(await service.getOrders(), isNull);
+            expect(claims, hasLength(1));
+          } finally {
+            if (!gate.isCompleted) gate.complete(false);
+            snapshot.dispose();
+            await realApi.dispose();
+          }
+        },
+      );
+
+      test(
+        'order retry is independent of pending history and merges concurrent taps',
+        () async {
+          when(
+            () => orders.getOrdersForVerifiedWallet(),
+          ).thenAnswer((_) async => null);
+          await session.select(
+            net == DexNetwork.komodo ? DexNetwork.gleec : DexNetwork.komodo,
+          );
+          await flush();
+          expect(trading.ordersStatus, MarketReadStatus.unavailable);
+          expect(trading.historyStatus, MarketReadStatus.loading);
+          final pending = Completer<List<MyOrder>?>();
+          var calls = 0;
+          when(() => orders.getOrdersForVerifiedWallet()).thenAnswer((_) {
+            calls++;
+            return pending.future;
+          });
+          final read = trading.retryOrders();
+          await trading.retryOrders();
+          await flush();
+          expect(calls, 1);
+          pending.complete([order(b)]);
+          await read;
+          expect(trading.ordersStatus, MarketReadStatus.ready);
+          expect(trading.myOrders.single.uuid, b);
+          expect(trading.historyStatus, MarketReadStatus.loading);
+          expect(writes, 0);
+        },
+      );
+
+      test(
+        'late order retry cannot overwrite orders from another network',
+        () async {
+          when(
+            () => orders.getOrdersForVerifiedWallet(),
+          ).thenAnswer((_) async => null);
+          await session.select(
+            net == DexNetwork.komodo ? DexNetwork.gleec : DexNetwork.komodo,
+          );
+          await flush();
+          final pending = Completer<List<MyOrder>?>();
+          when(
+            () => orders.getOrdersForVerifiedWallet(),
+          ).thenAnswer((_) => pending.future);
+          final read = trading.retryOrders();
+          await flush();
+          when(
+            () => orders.getOrdersForVerifiedWallet(),
+          ).thenAnswer((_) async => [order(b)]);
+          await session.select(net);
+          await flush();
+          pending.complete([order(a)]);
+          await read;
+          expect(trading.myOrders.single.uuid, b);
+          expect(writes, 0);
+        },
+      );
+
+      test(
+        'automatic retry restores orders before a pending history completes',
+        () async {
+          var calls = 0;
+          when(() => orders.getOrdersForVerifiedWallet()).thenAnswer((_) async {
+            if (++calls == 1) return null;
+            return [order(b)];
+          });
+          await session.select(
+            net == DexNetwork.komodo ? DexNetwork.gleec : DexNetwork.komodo,
+          );
+          await flush();
+          expect(trading.ordersStatus, MarketReadStatus.unavailable);
+          await trading.outMyOrders
+              .firstWhere((rows) => rows.length == 1)
+              .timeout(const Duration(seconds: 5));
+          expect(trading.historyStatus, MarketReadStatus.loading);
+          expect(trading.ordersStatus, MarketReadStatus.ready);
+          expect(calls, 2);
+          expect(writes, 0);
+        },
+      );
+
+      test('an unreadable order is never presented as zero orders', () async {
+        final rpc = _Rpc();
+        final realApi = Mm2Api(mm2: rpc, sdk: sdk);
+        addTearDown(realApi.dispose);
+        final service = MyOrdersService(realApi);
+        when(() => rpc.call(any())).thenAnswer(
+          (_) async => {
+            'result': {
+              'maker_orders': {
+                a: {'base': 'BAD ROW'},
+              },
+              'taker_orders': {},
+            },
+          },
+        );
+        expect(await service.getOrdersForVerifiedWallet(), isNull);
+        when(() => rpc.call(any())).thenAnswer(
+          (_) async => {
+            'result': {'maker_orders': {}, 'taker_orders': {}},
+          },
+        );
+        expect(await service.getOrdersForVerifiedWallet(), isEmpty);
+      });
+
       test('slow orders do not hold up the history counter', () async {
         history.complete(null);
         await flush();
         final pending = Completer<List<MyOrder>?>();
-        when(() => orders.getOrders()).thenAnswer((_) => pending.future);
+        when(
+          () => orders.getOrdersForVerifiedWallet(),
+        ).thenAnswer((_) => pending.future);
         when(() => api.getMyRecentSwaps(any())).thenAnswer(
           (_) async => MyRecentSwapsResponse.fromJson({
             'result': {'swaps': []},
@@ -356,7 +528,9 @@ void main() {
             }),
           );
           await flush();
-          when(() => orders.getOrders()).thenAnswer((_) async => []);
+          when(
+            () => orders.getOrdersForVerifiedWallet(),
+          ).thenAnswer((_) async => []);
           await trading.fetch();
           expect(trading.myOrders, isEmpty);
           expect(trading.swaps, isEmpty);
@@ -366,7 +540,7 @@ void main() {
           when(
             () => api.getMyRecentSwaps(any()),
           ).thenAnswer((_) => pending.future);
-          when(() => orders.getOrders()).thenAnswer(
+          when(() => orders.getOrdersForVerifiedWallet()).thenAnswer(
             (_) async => List.generate(163, (i) => order('order-$i')),
           );
           // Beyond the short view debounce and well before the 10s poll.
@@ -410,23 +584,25 @@ void main() {
           history.complete(null);
           await flush();
           expect(trading.historyStatus, MarketReadStatus.unavailable);
-          verify(() => orders.getOrders()).called(1);
+          verify(() => orders.getOrdersForVerifiedWallet()).called(1);
           final next = Completer<MyRecentSwapsResponse?>();
           when(
             () => api.getMyRecentSwaps(any()),
           ).thenAnswer((_) => next.future);
-          when(() => orders.getOrders()).thenAnswer((_) async => []);
+          when(
+            () => orders.getOrdersForVerifiedWallet(),
+          ).thenAnswer((_) async => []);
           final tabs = DexTabBarBloc(sdk, trading, _BotOrders())
             ..add(const ListenToOrdersRequested());
           addTearDown(tabs.close);
           await flush();
           expect(tabs.state.orderLabel, '0');
-          verify(() => orders.getOrders()).called(1);
+          verify(() => orders.getOrdersForVerifiedWallet()).called(1);
           tabs
             ..add(const TabChanged(2))
             ..add(const TabChanged(3));
           await flush();
-          verifyNever(() => orders.getOrders());
+          verifyNever(() => orders.getOrdersForVerifiedWallet());
           next.complete(
             MyRecentSwapsResponse.fromJson({
               'result': {'swaps': []},
@@ -437,7 +613,7 @@ void main() {
           expect(tabs.state.progressLabel, '0');
           tabs.add(const TabChanged(1));
           await flush();
-          verifyNever(() => orders.getOrders());
+          verifyNever(() => orders.getOrdersForVerifiedWallet());
           expect(writes, 0);
         },
       );
@@ -449,7 +625,7 @@ void main() {
             ..add(const ListenToOrdersRequested());
           addTearDown(tabs.close);
           await flush();
-          verify(() => orders.getOrders()).called(1);
+          verify(() => orders.getOrdersForVerifiedWallet()).called(1);
           history.complete(null);
           await flush();
           expect(tabs.state.historyLabel, '—');
@@ -476,12 +652,12 @@ void main() {
           await flush();
           expect(tabs.state.historyLabel, '1');
           expect(tabs.state.progressLabel, '0');
-          verify(() => orders.getOrders()).called(1);
+          verify(() => orders.getOrdersForVerifiedWallet()).called(1);
           user = null;
           users.add(null);
           tabs.add(const TabChanged(2));
           await flush();
-          verifyNever(() => orders.getOrders());
+          verifyNever(() => orders.getOrdersForVerifiedWallet());
           expect(tabs.state.orderLabel, '…');
           expect(tabs.state.historyLabel, '…');
           expect(writes, 0);
@@ -491,7 +667,7 @@ void main() {
       test(
         'login populates orders before history and before opening Swap',
         () async {
-          verify(() => orders.getOrders()).called(1);
+          verify(() => orders.getOrdersForVerifiedWallet()).called(1);
           expect(trading.myOrders, hasLength(2));
           final tabs = DexTabBarBloc(sdk, trading, _BotOrders())
             ..add(const ListenToOrdersRequested());

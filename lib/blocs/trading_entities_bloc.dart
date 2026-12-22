@@ -92,6 +92,8 @@ class TradingEntitiesBloc implements BlocBase {
   DateTime? _lastFetchAt;
   Object? _activeRead;
   MarketReadStatus _ordersStatus = MarketReadStatus.loading;
+  Timer? _orderRetry;
+  Object? _manualRead;
   MarketReadStatus get ordersStatus => _ordersStatus;
   MarketReadStatus _historyStatus = MarketReadStatus.loading;
   MarketReadStatus get historyStatus => _historyStatus;
@@ -221,6 +223,8 @@ class TradingEntitiesBloc implements BlocBase {
     if (_walletId != walletId) _cancelled.clear();
     _walletId = walletId;
     _walletGeneration++;
+    _orderRetry?.cancel();
+    _manualRead = null;
     _fetchGeneration++;
     _historyStatus = _ordersStatus = _authObservationUnavailable
         ? MarketReadStatus.unavailable
@@ -296,20 +300,6 @@ class TradingEntitiesBloc implements BlocBase {
 
     // Neither request depends on the other. Publish each result as it arrives,
     // but never after a wallet change, network switch or a newer refresh.
-    Future<void> readOrders() async {
-      final result = await _readMarket(_myOrdersService.getOrders);
-      if (!current()) return;
-      if (result == null) {
-        _ordersStatus = _myOrders.isEmpty
-            ? MarketReadStatus.unavailable
-            : MarketReadStatus.stale;
-        _inMyOrders.add(_myOrders);
-        return;
-      }
-      _ordersStatus = MarketReadStatus.ready;
-      myOrders = result.where((o) => !wasCancelled(o.uuid)).toList();
-    }
-
     Future<void> readSwaps() async {
       final initial = _historyStatus == MarketReadStatus.loading ||
           _historyStatus == MarketReadStatus.unavailable;
@@ -330,12 +320,71 @@ class TradingEntitiesBloc implements BlocBase {
       _reconcileRecoveryStatuses(_swaps);
     }
 
-    await Future.wait([readOrders(), readSwaps()]);
+    _orderRetry?.cancel();
+    _manualRead = null;
+    await Future.wait([_readOrders(current, retry: true), readSwaps()]);
     if (!current()) return;
     _lastFetchAt = _historyStatus == MarketReadStatus.ready &&
             _ordersStatus == MarketReadStatus.ready
         ? DateTime.now()
         : null;
+  }
+
+  Future<void> _readOrders(bool Function() current, {required bool retry}) async {
+    // freshKdfCurrentUser has just checked the SDK and the daemon. Repeating
+    // isSignedIn here queues another exclusive identity read behind every
+    // activation at login, using up the timeout before my_orders is even sent.
+    final result = await _readMarket(_myOrdersService.getOrdersForVerifiedWallet);
+    if (!current()) return;
+    if (result == null) {
+      _ordersStatus = _myOrders.isEmpty
+          ? MarketReadStatus.unavailable
+          : MarketReadStatus.stale;
+      _inMyOrders.add(_myOrders);
+      if (retry && timer != null) {
+        _orderRetry = Timer(const Duration(seconds: 2), () {
+          if (current()) unawaited(retryOrders());
+        });
+      }
+      return;
+    }
+    _ordersStatus = MarketReadStatus.ready;
+    myOrders = result.where((o) => !wasCancelled(o.uuid)).toList();
+  }
+
+  /// Retry the read alone, even while the history response is pending.
+  Future<void> retryOrders() async {
+    final wallet = _walletId;
+    if (_closed || _authObservationUnavailable || wallet == null ||
+        _manualRead != null ||
+        (_ordersStatus != MarketReadStatus.unavailable &&
+         _ordersStatus != MarketReadStatus.stale)) {
+      return;
+    }
+    _orderRetry?.cancel();
+    final claim = _manualRead = Object();
+    final generation = _walletGeneration;
+    final fetch = _fetchGeneration;
+    bool current() => identical(_manualRead, claim) &&
+        _isCurrentWallet(wallet, generation) && fetch == _fetchGeneration &&
+        !_authObservationUnavailable;
+    if (_myOrders.isEmpty) {
+      _ordersStatus = MarketReadStatus.loading;
+      _inMyOrders.add(_myOrders);
+    }
+    try {
+      final user = await freshKdfCurrentUser(_kdfSdk);
+      if (!current()) return;
+      if (user?.walletId.compoundId != wallet) {
+        _synchronizeWallet(user?.walletId.compoundId, forceSessionChange: true);
+        return;
+      }
+      await _readOrders(current, retry: false);
+    } on KdfWalletAuthorityUnavailable {
+      if (current()) _synchronizeWallet(null, forceSessionChange: true);
+    } finally {
+      if (identical(_manualRead, claim)) _manualRead = null;
+    }
   }
 
   Future<T?> _readMarket<T>(Future<T?> Function() read) async {
@@ -355,6 +404,7 @@ class TradingEntitiesBloc implements BlocBase {
     _closed = true;
     _authObservationUnavailable = true;
     _authModeListener?.cancel();
+    _orderRetry?.cancel();
     timer?.cancel();
     _myOrdersController.close();
     _swapsController.close();

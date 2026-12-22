@@ -333,10 +333,17 @@ class Mm2Api {
 
   Future<MyOrdersResponse?> getMyOrders() async {
     try {
-      if (!await _mm2.isSignedIn()) {
-        return null;
-      }
+      if (!await _mm2.isSignedIn()) return null;
+    } catch (_) {
+      return null;
+    }
+    return getMyOrdersForVerifiedWallet();
+  }
 
+  /// Same read-only boundary as getMyRecentSwaps. The snapshot owner checks
+  /// the live identity immediately before dispatch and discards late results.
+  Future<MyOrdersResponse?> getMyOrdersForVerifiedWallet() async {
+    try {
       final MyOrdersRequest request = MyOrdersRequest();
       final response = await _mm2.call(request);
       if (response['error'] != null) {
@@ -348,7 +355,16 @@ class Mm2Api {
           result['taker_orders'] is! Map) {
         return null;
       }
-      return MyOrdersResponse.fromJson(response);
+      final parsed = MyOrdersResponse.fromJson(response);
+      // Never show "zero" when the engine sent rows but none was usable.
+      final hadOrders = (result['maker_orders'] as Map).isNotEmpty ||
+          (result['taker_orders'] as Map).isNotEmpty;
+      if (hadOrders &&
+          parsed.result.makerOrders.isEmpty &&
+          parsed.result.takerOrders.isEmpty) {
+        return null;
+      }
+      return parsed;
     } catch (e, s) {
       log(
         'Error getting my orders: $e',

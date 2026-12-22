@@ -13,6 +13,7 @@ import 'package:web_dex/bloc/trading_status/trading_status_service.dart';
 import 'package:web_dex/bloc/trading_status/app_geo_status.dart';
 import 'package:web_dex/model/cex_price.dart';
 import 'package:web_dex/model/coin.dart';
+import 'package:web_dex/model/kdf_auth_metadata_extension.dart';
 import 'package:web_dex/analytics/frame_timing_recorder.dart';
 import 'package:web_dex/model/wallet.dart';
 
@@ -536,6 +537,20 @@ class CoinsBloc extends Bloc<CoinsEvent, CoinsState> {
     return missingWatcherCount;
   }
 
+  void retrySavedCoin(String id) {
+    if (isClosed ||
+        _sessionWalletId == null ||
+        !state.coins.containsKey(id) ||
+        !_kdfSdk.walletAssets.current.any(
+          (saved) => activatedCoinIdCandidates(saved).contains(id),
+        )) {
+      return;
+    }
+    final coin = state.walletCoins[id];
+    if (coin != null && (coin.isActive || coin.isActivating)) return;
+    add(CoinsActivated.recover([id], _walletSessionGeneration));
+  }
+
   Future<void> _onCoinsActivated(
     CoinsActivated event,
     Emitter<CoinsState> emit,
@@ -549,9 +564,18 @@ class CoinsBloc extends Bloc<CoinsEvent, CoinsState> {
     }
     // Start off by emitting the newly activated coins so that they all appear
     // in the list at once, rather than one at a time as they are activated
-    emit(_prePopulateListWithActivatingCoins(event.coinIds));
+    final ids = event.coinIds.where((id) {
+      if (recovery == null) return true;
+      final coin = state.walletCoins[id];
+      return (coin == null || coin.isSuspended || coin.isInactive) &&
+          _kdfSdk.walletAssets.current.any(
+            (saved) => activatedCoinIdCandidates(saved).contains(id),
+          );
+    }).toList();
+    if (ids.isEmpty) return;
+    emit(_prePopulateListWithActivatingCoins(ids));
     await _activateCoins(
-      event.coinIds,
+      ids,
       emit,
       expectedWalletId: user.walletId,
       isAutomatic: recovery != null,
@@ -713,7 +737,16 @@ class CoinsBloc extends Bloc<CoinsEvent, CoinsState> {
 
       // Start off by emitting the newly activated coins so that they all appear
       // in the list at once, rather than one at a time as they are activated
-      final coinsToActivate = currentWallet.config.activatedCoins;
+      // Resolve historical ticker names just as Add assets does, without
+      // rewriting the stored selection. Keep the original when still listed.
+      final coinsToActivate = currentWallet.config.activatedCoins.map((id) {
+        final names = activatedCoinIdCandidates(id);
+        if (names.length == 1) return id;
+        return names.firstWhere(
+          (name) => _kdfSdk.assets.findAssetsByConfigId(name).isNotEmpty,
+          orElse: () => id,
+        );
+      }).toSet();
 
       // Filter out blocked coins before activation.
       //
@@ -967,21 +1000,37 @@ class CoinsBloc extends Bloc<CoinsEvent, CoinsState> {
         cancelPendingActivation();
         return;
       }
-      final enableFutures = coinsToActivate
-          .map(
-            (asset) => _coinsRepo.activateAssetsSync(
-              [asset],
-              addToWalletMetadata: false,
-              useSharedActivationCache: isInitialLogin,
-              maxRetryAttempts: isInitialLogin
-                  ? _loginActivationRetryAttempts
-                  : _defaultActivationRetryAttempts,
-              maxRetryDelay: isInitialLogin
-                  ? _loginActivationMaxRetryDelay
-                  : _defaultActivationMaxRetryDelay,
-            ),
-          )
-          .toList();
+      final enableFutures = coinsToActivate.map((asset) async {
+        try {
+          await _coinsRepo.activateAssetsSync(
+            [asset],
+            addToWalletMetadata: false,
+            useSharedActivationCache: isInitialLogin,
+            maxRetryAttempts: isInitialLogin
+                ? _loginActivationRetryAttempts
+                : _defaultActivationRetryAttempts,
+            maxRetryDelay: isInitialLogin
+                ? _loginActivationMaxRetryDelay
+                : _defaultActivationMaxRetryDelay,
+          );
+        } on WalletChangedDisconnectException {
+          rethrow;
+        } on ActivationPolicyException {
+          rethrow;
+        } on Exception {
+          // A failed platform or electrum server must not suspend
+          // unrelated assets that are still finishing login.
+          if (!isInitialLogin && !isAutomatic) rethrow;
+          if (!isClosed && generation == _walletSessionGeneration) {
+            add(
+              _CoinsActivationCancelled(
+                coinIds: {asset.id.id},
+                generation: generation,
+              ),
+            );
+          }
+        }
+      }).toList();
 
       // The window the jank actually lives in. `WalletLoadMark.firstBalance`,
       // which brackets the `wallet_load` span, fires as soon as *one* asset has
