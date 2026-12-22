@@ -3,13 +3,13 @@ import 'package:flutter_svg/svg.dart';
 
 class EntityItemStatusWrapper extends StatelessWidget {
   const EntityItemStatusWrapper({
-    Key? key,
+    super.key,
     required this.text,
     required this.icon,
     required this.width,
     required this.backgroundColor,
     required this.textColor,
-  }) : super(key: key);
+  });
 
   final String text;
   final double width;
@@ -25,19 +25,25 @@ class EntityItemStatusWrapper extends StatelessWidget {
       padding: const EdgeInsets.all(8),
       constraints: BoxConstraints.tightFor(width: width),
       decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(9), color: backgroundColor),
+        borderRadius: BorderRadius.circular(9),
+        color: backgroundColor,
+      ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           icon,
-          Padding(
-            padding: const EdgeInsets.only(left: 6.0),
-            child: Text(
-              text,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
-                color: textColor,
+          const SizedBox(width: 6),
+          Flexible(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                text,
+                maxLines: 1,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: textColor,
+                ),
               ),
             ),
           ),

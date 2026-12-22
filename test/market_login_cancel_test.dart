@@ -89,8 +89,9 @@ void main() {
           when(
             () => engine.kdfMain(any(), logLevel: any(named: 'logLevel')),
           ).thenAnswer((_) async {
-            if (engine == second && mode == 'secondary down')
+            if (engine == second && mode == 'secondary down') {
               throw StateError('offline');
+            }
             return KdfStartupResult.ok;
           });
           when(() => engine.mm2Rpc(any())).thenAnswer((inv) async {
@@ -254,6 +255,240 @@ void main() {
       });
 
       test(
+        'an order read failure does not suppress history or confirm zero',
+        () async {
+          history.complete(null);
+          await flush();
+          when(() => orders.getOrders()).thenThrow(const FormatException());
+          when(() => api.getMyRecentSwaps(any())).thenAnswer(
+            (_) async => MyRecentSwapsResponse.fromJson({
+              'result': {'swaps': []},
+            }),
+          );
+          await session.select(
+            net == DexNetwork.komodo ? DexNetwork.gleec : DexNetwork.komodo,
+          );
+          await flush();
+          expect(trading.ordersStatus, MarketReadStatus.unavailable);
+          expect(trading.historyStatus, MarketReadStatus.ready);
+          expect(trading.myOrders, isEmpty);
+          when(() => orders.getOrders()).thenAnswer((_) async => []);
+          when(
+            () => api.getMyRecentSwaps(any()),
+          ).thenThrow(const FormatException());
+          await trading.fetch();
+          expect(trading.ordersStatus, MarketReadStatus.ready);
+          expect(trading.historyStatus, MarketReadStatus.unavailable);
+          expect(writes, 0);
+        },
+      );
+
+      test('slow orders do not hold up the history counter', () async {
+        history.complete(null);
+        await flush();
+        final pending = Completer<List<MyOrder>?>();
+        when(() => orders.getOrders()).thenAnswer((_) => pending.future);
+        when(() => api.getMyRecentSwaps(any())).thenAnswer(
+          (_) async => MyRecentSwapsResponse.fromJson({
+            'result': {'swaps': []},
+          }),
+        );
+        final fetch = trading.fetch();
+        await flush();
+        expect(trading.historyStatus, MarketReadStatus.ready);
+        pending.complete(null);
+        await fetch;
+        expect(trading.myOrders, hasLength(2));
+        expect(trading.ordersStatus, MarketReadStatus.stale);
+        expect(writes, 0);
+      });
+
+      test(
+        'history retries a failed first page and preserves a good snapshot',
+        () async {
+          expect(trading.historyStatus, MarketReadStatus.loading);
+          history.complete(null);
+          await flush();
+          expect(trading.historyStatus, MarketReadStatus.unavailable);
+          final response = MyRecentSwapsResponse.fromJson({
+            'result': {
+              'swaps': [
+                {
+                  'uuid': a,
+                  'events': [],
+                  'success_events': ['Finished'],
+                  'error_events': [],
+                },
+              ],
+            },
+          });
+          when(
+            () => api.getMyRecentSwaps(any()),
+          ).thenAnswer((_) async => response);
+          await trading.fetch();
+          expect(trading.historyStatus, MarketReadStatus.ready);
+          when(() => api.getMyRecentSwaps(any())).thenAnswer((_) async => null);
+          await trading.fetch();
+          expect(trading.historyStatus, MarketReadStatus.stale);
+          expect(trading.swaps.single.uuid, a);
+          expect(
+            verify(
+              () => api.getMyRecentSwaps(captureAny()),
+            ).captured.cast<MyRecentSwapsRequest>().map((r) => r.limit),
+            [1000, 1000, 250],
+          );
+          await session.select(
+            net == DexNetwork.komodo ? DexNetwork.gleec : DexNetwork.komodo,
+          );
+          await flush();
+          expect(trading.swaps, isEmpty);
+          expect(trading.historyStatus, MarketReadStatus.unavailable);
+          expect(writes, 0);
+        },
+      );
+
+      test(
+        'reopening Swap replaces an older confirmed zero with 163 orders and 62 swaps',
+        () async {
+          history.complete(
+            MyRecentSwapsResponse.fromJson({
+              'result': {'swaps': []},
+            }),
+          );
+          await flush();
+          when(() => orders.getOrders()).thenAnswer((_) async => []);
+          await trading.fetch();
+          expect(trading.myOrders, isEmpty);
+          expect(trading.swaps, isEmpty);
+          expect(trading.ordersStatus, MarketReadStatus.ready);
+          expect(trading.historyStatus, MarketReadStatus.ready);
+          final pending = Completer<MyRecentSwapsResponse?>();
+          when(
+            () => api.getMyRecentSwaps(any()),
+          ).thenAnswer((_) => pending.future);
+          when(() => orders.getOrders()).thenAnswer(
+            (_) async => List.generate(163, (i) => order('order-$i')),
+          );
+          // Beyond the short view debounce and well before the 10s poll.
+          await Future<void>.delayed(const Duration(milliseconds: 2100));
+          final tabs = DexTabBarBloc(sdk, trading, _BotOrders())
+            ..add(const ListenToOrdersRequested());
+          addTearDown(tabs.close);
+          await flush();
+          expect(tabs.state.orderLabel, '163');
+          expect(tabs.state.historyLabel, '…');
+          pending.complete(
+            MyRecentSwapsResponse.fromJson({
+              'result': {
+                'swaps': [
+                  for (var i = 0; i < 62; i++)
+                    {
+                      'uuid': 'swap-$i',
+                      'events': [
+                        {
+                          'event': {'type': 'Finished'},
+                          'timestamp': i + 1,
+                        },
+                      ],
+                      'success_events': ['Finished'],
+                      'error_events': [],
+                    },
+                ],
+              },
+            }),
+          );
+          await flush();
+          expect(tabs.state.historyLabel, '62');
+          expect(tabs.state.progressLabel, '0');
+          expect(writes, 0);
+        },
+      );
+
+      test(
+        'opening the DEX retries an unavailable snapshot without waiting for the timer',
+        () async {
+          history.complete(null);
+          await flush();
+          expect(trading.historyStatus, MarketReadStatus.unavailable);
+          verify(() => orders.getOrders()).called(1);
+          final next = Completer<MyRecentSwapsResponse?>();
+          when(
+            () => api.getMyRecentSwaps(any()),
+          ).thenAnswer((_) => next.future);
+          when(() => orders.getOrders()).thenAnswer((_) async => []);
+          final tabs = DexTabBarBloc(sdk, trading, _BotOrders())
+            ..add(const ListenToOrdersRequested());
+          addTearDown(tabs.close);
+          await flush();
+          expect(tabs.state.orderLabel, '0');
+          verify(() => orders.getOrders()).called(1);
+          tabs
+            ..add(const TabChanged(2))
+            ..add(const TabChanged(3));
+          await flush();
+          verifyNever(() => orders.getOrders());
+          next.complete(
+            MyRecentSwapsResponse.fromJson({
+              'result': {'swaps': []},
+            }),
+          );
+          await flush();
+          expect(tabs.state.historyLabel, '0');
+          expect(tabs.state.progressLabel, '0');
+          tabs.add(const TabChanged(1));
+          await flush();
+          verifyNever(() => orders.getOrders());
+          expect(writes, 0);
+        },
+      );
+
+      test(
+        'switching tabs retries a failed read and never revives a signed out wallet',
+        () async {
+          final tabs = DexTabBarBloc(sdk, trading, _BotOrders())
+            ..add(const ListenToOrdersRequested());
+          addTearDown(tabs.close);
+          await flush();
+          verify(() => orders.getOrders()).called(1);
+          history.complete(null);
+          await flush();
+          expect(tabs.state.historyLabel, '—');
+          when(() => api.getMyRecentSwaps(any())).thenAnswer(
+            (_) async => MyRecentSwapsResponse.fromJson({
+              'result': {
+                'swaps': [
+                  {
+                    'uuid': a,
+                    'events': [
+                      {
+                        'event': {'type': 'Finished'},
+                        'timestamp': 1,
+                      },
+                    ],
+                    'success_events': ['Finished'],
+                    'error_events': [],
+                  },
+                ],
+              },
+            }),
+          );
+          tabs.add(const TabChanged(3));
+          await flush();
+          expect(tabs.state.historyLabel, '1');
+          expect(tabs.state.progressLabel, '0');
+          verify(() => orders.getOrders()).called(1);
+          user = null;
+          users.add(null);
+          tabs.add(const TabChanged(2));
+          await flush();
+          verifyNever(() => orders.getOrders());
+          expect(tabs.state.orderLabel, '…');
+          expect(tabs.state.historyLabel, '…');
+          expect(writes, 0);
+        },
+      );
+
+      test(
         'login populates orders before history and before opening Swap',
         () async {
           verify(() => orders.getOrders()).called(1);
@@ -261,6 +496,19 @@ void main() {
           final tabs = DexTabBarBloc(sdk, trading, _BotOrders())
             ..add(const ListenToOrdersRequested());
           await flush();
+          expect(tabs.state.orderLabel, '2');
+          expect(tabs.state.historyLabel, '…');
+          history.complete(null);
+          await flush();
+          expect(tabs.state.historyLabel, '—');
+          when(() => api.getMyRecentSwaps(any())).thenAnswer(
+            (_) async => MyRecentSwapsResponse.fromJson({
+              'result': {'swaps': []},
+            }),
+          );
+          await trading.fetch();
+          await flush();
+          expect(tabs.state.historyLabel, '0');
           final count = tabs.state.ordersCount;
           await tabs.close();
           expect(count, 2);

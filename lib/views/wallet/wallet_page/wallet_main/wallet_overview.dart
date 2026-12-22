@@ -63,11 +63,6 @@ class _WalletOverviewState extends State<WalletOverview> {
                   as PortfolioAssetsOverviewLoadSuccess
             : null;
 
-        final coverage =
-            stateWithData != null &&
-                stateWithData.assetsCount < stateWithData.requestedAssetCount
-            ? ' (${stateWithData.assetsCount}/${stateWithData.requestedAssetCount})'
-            : '';
         final overviewUnavailable =
             portfolioAssetsOverviewBloc.state is AssetOverviewLoadFailure;
 
@@ -177,19 +172,13 @@ class _WalletOverviewState extends State<WalletOverview> {
           ],
           StatisticCard(
             key: const Key('overview-all-time-investment'),
-            caption: SizedBox(
-              height: _desktopCaptionHeight,
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    '${LocaleKeys.allTimeInvestment.tr()}$coverage',
-                    maxLines: 1,
-                  ),
-                ),
-              ),
+            caption: WalletHistoryCaption(
+              title: LocaleKeys.allTimeInvestment.tr(),
+              overview: stateWithData,
+              hideBalances: hideBalances,
+              explanation:
+                  'All positive balance changes at daily USD prices. '
+                  'Deposits, transfers and swap receipts can all count.',
             ),
             value: stateWithData?.totalInvestment.value,
             valueText: hideBalances && stateWithData != null
@@ -221,19 +210,14 @@ class _WalletOverviewState extends State<WalletOverview> {
           ),
           StatisticCard(
             key: const Key('overview-all-time-profit'),
-            caption: SizedBox(
-              height: _desktopCaptionHeight,
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    '${LocaleKeys.allTimeProfit.tr()}$coverage',
-                    maxLines: 1,
-                  ),
-                ),
-              ),
+            caption: WalletHistoryCaption(
+              title: LocaleKeys.allTimeProfit.tr(),
+              overview: stateWithData,
+              hideBalances: hideBalances,
+              explanation:
+                  'Outgoing amounts at daily USD prices minus the '
+                  'cost of the oldest units received first (FIFO). Withdrawals '
+                  'can count too. The percentage divides this estimate by gross inflows.',
             ),
             value: stateWithData?.profitAmount.value,
             valueText: hideBalances && stateWithData != null
@@ -255,9 +239,6 @@ class _WalletOverviewState extends State<WalletOverview> {
                     percentage: stateWithData.profitIncreasePercentage,
                     upColor: themeCustom.increaseColor,
                     downColor: themeCustom.decreaseColor,
-                    // Show the total profit amount as the value
-                    value: stateWithData.profitAmount.value,
-                    valueFormatter: NumberFormat.currency(symbol: '\$').format,
                   )
                 : null,
           ),
@@ -281,6 +262,66 @@ class _WalletOverviewState extends State<WalletOverview> {
     return const Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [Padding(padding: EdgeInsets.all(20.0), child: UiSpinner())],
+    );
+  }
+}
+
+class WalletHistoryCaption extends StatelessWidget {
+  const WalletHistoryCaption({
+    super.key,
+    required this.title,
+    required this.explanation,
+    required this.overview,
+    required this.hideBalances,
+  });
+
+  final String title;
+  final String explanation;
+  final PortfolioAssetsOverviewLoadSuccess? overview;
+  final bool hideBalances;
+
+  @override
+  Widget build(BuildContext context) {
+    final data = overview;
+    final coverage = data == null
+        ? ''
+        : ' (${data.assetsCount}/${data.requestedAssetCount})';
+    final details = [
+      explanation,
+      if (data != null) ...[
+        'History available for ${data.assetsCount} of '
+            '${data.requestedAssetCount} non-test assets. '
+            'Saved history may be up to 24 hours old.',
+        if (!hideBalances) ...[
+          if (data.testAssetIds.isNotEmpty)
+            'Test assets excluded — ${data.testAssetIds.join(', ')}',
+          if (data.inactiveAssetIds.isNotEmpty)
+            'Inactive — ${data.inactiveAssetIds.join(', ')}',
+          if (data.unavailableAssetIds.isNotEmpty)
+            'History or prices unavailable — ${data.unavailableAssetIds.join(', ')}',
+        ],
+      ],
+    ];
+    return SizedBox(
+      height: _WalletOverviewState._desktopCaptionHeight,
+      child: Row(
+        children: [
+          Flexible(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text('$title$coverage', maxLines: 1),
+            ),
+          ),
+          const SizedBox(width: 4),
+          Tooltip(
+            message: details.join('\n\n'),
+            constraints: const BoxConstraints(maxWidth: 350),
+            triggerMode: TooltipTriggerMode.tap,
+            showDuration: const Duration(seconds: 12),
+            child: const Icon(Icons.info_outline, size: 16),
+          ),
+        ],
+      ),
     );
   }
 }

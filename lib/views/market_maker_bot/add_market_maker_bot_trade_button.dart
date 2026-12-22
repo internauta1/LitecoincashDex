@@ -38,7 +38,7 @@ class AddMarketMakerBotTradeButton extends StatelessWidget {
             key: const Key('make-order-button'),
             text: tradingEnabled
                 ? LocaleKeys.makeOrder.tr()
-                : LocaleKeys.tradingDisabled.tr(),
+                : disabledTradingMessage(LocaleKeys.tradingDisabled.tr()),
             onPressed: !enabled || !tradingEnabled ? null : () => onPressed(),
             height: 40,
           ),

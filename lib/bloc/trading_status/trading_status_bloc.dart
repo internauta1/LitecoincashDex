@@ -11,6 +11,12 @@ import 'trading_status_service.dart';
 part 'trading_status_event.dart';
 part 'trading_status_state.dart';
 
+String disabledTradingMessage(String policyMessage) =>
+    const bool.fromEnvironment('LCC_NEXT_ISOLATED') &&
+        const bool.fromEnvironment('LCC_NEXT_WALLET_ONLY_TEST')
+    ? 'Read-only test mode'
+    : policyMessage;
+
 class TradingStatusBloc extends Bloc<TradingStatusEvent, TradingStatusState> {
   TradingStatusBloc(this._service) : super(TradingStatusInitial()) {
     on<TradingStatusCheckRequested>(_onCheckRequested);

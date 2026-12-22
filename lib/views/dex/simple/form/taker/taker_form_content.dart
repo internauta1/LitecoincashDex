@@ -164,7 +164,7 @@ class TradeButton extends StatelessWidget {
             ? 'Use DOC / MARTY'
             : isTradingEnabled
             ? LocaleKeys.swapNow.tr()
-            : LocaleKeys.tradingDisabled.tr();
+            : disabledTradingMessage(LocaleKeys.tradingDisabled.tr());
 
         return BlocSelector<TakerBloc, TakerState, bool>(
           selector: (state) => state.inProgress,

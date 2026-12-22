@@ -272,8 +272,9 @@ class ProfitLossBloc extends Bloc<ProfitLossEvent, ProfitLossState> {
     }
     final activeIds = activeCoins.map((coin) => coin.id).toSet();
     for (final coin in event.coins.withoutTestCoins()) {
-      if (!activeIds.contains(coin.id))
+      if (!activeIds.contains(coin.id)) {
         coverage.mark(coin.abbr, ChartIssue.inactive);
+      }
     }
     final chartsList = await Future.wait(
       activeCoins.map((coin) async {
@@ -301,9 +302,11 @@ class ProfitLossBloc extends Bloc<ProfitLossEvent, ProfitLossState> {
               request.check();
               if (!(error is TransactionFetchException &&
                       allowSavedHistory(error)) &&
+                  error != ChartIssue.history &&
                   error != ChartIssue.noSource &&
-                  error != ChartIssue.prices)
+                  error != ChartIssue.prices) {
                 rethrow;
+              }
               final saved = await _profitLossRepository.recentChart(
                 coin.id,
                 event.fiatCoinId,

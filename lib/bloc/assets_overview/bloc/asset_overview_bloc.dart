@@ -142,8 +142,10 @@ class AssetOverviewBloc extends Bloc<AssetOverviewEvent, AssetOverviewState> {
       );
       request.check();
       final available = results.nonNulls.toList();
-      if (available.isEmpty)
+      if (available.isEmpty) {
         throw StateError('No portfolio histories available');
+      }
+      final activeIds = activeCoins.map((coin) => coin.id).toSet();
       final profitLosses = available.map((row) => row.history).toList();
       final totalInvestment = InvestmentRepository.investmentFromHistories(
         profitLosses,
@@ -164,6 +166,18 @@ class AssetOverviewBloc extends Bloc<AssetOverviewEvent, AssetOverviewState> {
         PortfolioAssetsOverviewLoadSuccess(
           selectedAssetIds: available.map((row) => row.asset).toList(),
           requestedAssetCount: supportedCoins.length,
+          testAssetIds: [
+            for (final coin in event.coins)
+              if (coin.isTestCoin) coin.id.id,
+          ],
+          inactiveAssetIds: [
+            for (final coin in supportedCoins)
+              if (!activeIds.contains(coin.id)) coin.id.id,
+          ],
+          unavailableAssetIds: [
+            for (final (i, coin) in activeCoins.indexed)
+              if (results[i] == null) coin.id.id,
+          ],
           assetPortionPercentages: assetPortionPercentages,
           totalInvestment: totalInvestment,
           totalValue: FiatValue.usd(profitAmount),

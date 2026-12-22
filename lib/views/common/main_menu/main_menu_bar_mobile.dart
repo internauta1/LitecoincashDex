@@ -32,7 +32,7 @@ class MainMenuBarMobile extends StatelessWidget {
             return LocaleKeys.trezorWalletOnlyTooltip.tr();
           }
           if (!tradingEnabled) {
-            return LocaleKeys.tradingDisabledTooltip.tr();
+            return disabledTradingMessage(LocaleKeys.tradingDisabledTooltip.tr());
           }
           return '';
         }

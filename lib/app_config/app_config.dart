@@ -70,6 +70,9 @@ String get appTitle => const bool.fromEnvironment('LCC_NEXT_DOC_TRIAL')
     ? 'LCC DEX | TESTNET DOC / MARTY | 17993'
     : const bool.fromEnvironment('LCC_NEXT_PRIVATE_MANUAL_TEST')
     ? 'LCC DEX | Private manual test :17993'
+    : const bool.fromEnvironment('LCC_NEXT_ISOLATED') &&
+          const bool.fromEnvironment('LCC_NEXT_WALLET_ONLY_TEST')
+    ? 'LCC DEX | TEST 17993 | Read-only markets'
     : 'LCC DEX | Litecoin Cash DEX';
 String get appShortTitle => 'LCC DEX';
 

@@ -342,6 +342,12 @@ class Mm2Api {
       if (response['error'] != null) {
         return null;
       }
+      final result = response['result'];
+      if (result is! Map ||
+          result['maker_orders'] is! Map ||
+          result['taker_orders'] is! Map) {
+        return null;
+      }
       return MyOrdersResponse.fromJson(response);
     } catch (e, s) {
       log(
@@ -366,6 +372,8 @@ class Mm2Api {
       if (response['error'] != null) {
         return null;
       }
+      final result = response['result'];
+      if (result is! Map || result['swaps'] is! List) return null;
       return MyRecentSwapsResponse.fromJson(response);
     } catch (e, s) {
       log(

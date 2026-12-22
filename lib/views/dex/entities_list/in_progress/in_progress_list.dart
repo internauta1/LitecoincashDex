@@ -14,11 +14,11 @@ import 'package:web_dex/views/dex/entities_list/in_progress/in_progress_list_hea
 
 class InProgressList extends StatefulWidget {
   const InProgressList({
-    Key? key,
+    super.key,
     required this.onItemClick,
     this.entitiesFilterData,
     this.filter,
-  }) : super(key: key);
+  });
 
   final bool Function(Swap)? filter;
   final Function(Swap) onItemClick;
@@ -43,7 +43,16 @@ class _InProgressListState extends State<InProgressList> {
         initialData: tradingEntitiesBloc.swaps,
         stream: tradingEntitiesBloc.outSwaps,
         builder: (context, swapsSnapshot) {
-          final List<Swap> swaps = (swapsSnapshot.data ?? [])
+          final status = tradingEntitiesBloc.historyStatus;
+          if (status == MarketReadStatus.loading) {
+            return const Center(child: UiSpinner(width: 26, height: 26));
+          }
+          if (status == MarketReadStatus.unavailable) {
+            return const DexErrorMessage(
+              message: 'Swap status is unavailable. Retrying automatically.',
+            );
+          }
+          final List<Swap> swaps = tradingEntitiesBloc.swaps
               .where((swap) => !swap.isCompleted)
               .toList();
 
@@ -62,8 +71,15 @@ class _InProgressListState extends State<InProgressList> {
               ? applyFiltersForSwap(swaps, entitiesFilterData)
               : swaps;
 
+          if (status == MarketReadStatus.stale && filtered.isEmpty) {
+            return const DexErrorMessage(
+              message: 'Could not refresh swap status. Retrying automatically.',
+            );
+          }
           if (!swapsSnapshot.hasData || filtered.isEmpty) {
-            return const DexEmptyList();
+            return DexEmptyList(
+              testProfileItem: swaps.isEmpty ? 'swaps in progress' : null,
+            );
           }
 
           final List<Swap> sortedSwaps = _sortSwaps(filtered);
@@ -71,6 +87,8 @@ class _InProgressListState extends State<InProgressList> {
           return Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (status == MarketReadStatus.stale)
+                const Text('Showing the last update. Retrying automatically.'),
               if (!isMobile)
                 InProgressListHeader(
                   sortData: _sortData,

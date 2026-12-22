@@ -40,7 +40,16 @@ class _OrdersListState extends State<OrdersList> {
         initialData: tradingEntitiesBloc.myOrders,
         stream: tradingEntitiesBloc.outMyOrders,
         builder: (context, ordersSnapshot) {
-          final List<MyOrder> orders = ordersSnapshot.data ?? [];
+          final status = tradingEntitiesBloc.ordersStatus;
+          if (status == MarketReadStatus.loading) {
+            return const Center(child: UiSpinner(width: 26, height: 26));
+          }
+          if (status == MarketReadStatus.unavailable) {
+            return const DexErrorMessage(
+              message: 'Orders are unavailable. Retrying automatically.',
+            );
+          }
+          final orders = tradingEntitiesBloc.myOrders.toList();
 
           if (ordersSnapshot.hasError) {
             return const DexErrorMessage();
@@ -54,13 +63,15 @@ class _OrdersListState extends State<OrdersList> {
               : orders;
 
           if (!ordersSnapshot.hasData || filtered.isEmpty) {
-            return const DexEmptyList();
+            return DexEmptyList(testProfileItem: orders.isEmpty ? 'open orders' : null);
           }
           final List<MyOrder> sortedOrders = _sortOrders(filtered);
 
           return Column(
             mainAxisSize: MainAxisSize.max,
             children: [
+              if (status == MarketReadStatus.stale)
+                const Text('Showing the last update. Retrying automatically.'),
               if (!isMobile)
                 Column(
                   children: [

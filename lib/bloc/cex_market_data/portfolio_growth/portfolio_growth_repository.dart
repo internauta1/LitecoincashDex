@@ -123,16 +123,14 @@ class PortfolioGrowthRepository {
     _log.fine('Getting growth chart for coin: ${coinId.id}');
 
     final currentUser = await _sdk.auth.currentUser;
-    if (currentUser == null) {
-      _log.warning('User is not logged in when fetching growth chart');
-      throw Exception('User is not logged in');
+    if (currentUser == null || currentUser.walletId.name != walletId) {
+      throw const WalletChangedDisconnectException('Chart owner changed');
     }
 
     if (useCache) {
       final session = await _sdk.auth.captureSessionContext();
       _sdk.auth.ensureSessionContextCurrent(session);
-      if (currentUser.walletId.name != walletId ||
-          await _sdk.auth.currentUser != currentUser) {
+      if (await _sdk.auth.currentUser != currentUser) {
         throw const WalletChangedDisconnectException('Chart owner changed');
       }
       final saved = await _tryLoadCoinGrowthChartFromCache(
@@ -183,13 +181,9 @@ class PortfolioGrowthRepository {
       );
       final existingCache = await _graphCache.get(compoundKey);
       if (existingCache != null && existingCache.graph.isNotEmpty) {
-        _log.fine(
-          'Keeping existing non-empty cache for ${coin.id} '
-          '(${existingCache.graph.length} points) '
-          'instead of overwriting with empty transactions',
-        );
-        methodStopwatch.stop();
-        return existingCache.graph;
+        // A temporary empty reply cannot refresh a saved balance. Let the
+        // caller validate its age and ownership and mark it as saved.
+        throw ChartIssue.history;
       }
 
       final cacheInsertStopwatch = Stopwatch()..start();
@@ -430,7 +424,9 @@ class PortfolioGrowthRepository {
         if (coverage == null) rethrow;
         errorCount++;
         if (!useCache &&
-            (issue == ChartIssue.noSource || issue == ChartIssue.prices)) {
+            (issue == ChartIssue.noSource ||
+                issue == ChartIssue.prices ||
+                issue == ChartIssue.history)) {
           try {
             final saved = await getCoinGrowthChart(
               coin.id,

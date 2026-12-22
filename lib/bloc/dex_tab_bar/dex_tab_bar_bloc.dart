@@ -55,6 +55,7 @@ class DexTabBarBloc extends Bloc<DexTabBarEvent, DexTabBarState> {
     ListenToOrdersRequested event,
     Emitter<DexTabBarState> emit,
   ) {
+    if (_myOrdersSubscription != null) return;
     _authorizationSubscription =
         _kdfSdk.auth.watchCurrentUser().listen((event) {
       if (event != null) {
@@ -73,6 +74,7 @@ class DexTabBarBloc extends Bloc<DexTabBarEvent, DexTabBarState> {
     // The login refresh can finish before the user first opens Swap.
     add(MyOrdersUpdated(_tradingEntitiesBloc.myOrders));
     add(SwapsUpdated(_tradingEntitiesBloc.swaps));
+    _tradingEntitiesBloc.refreshOnView();
 
     _tradeBotOrdersSubscription = Stream.periodic(const Duration(seconds: 3))
         .asyncMap((_) => _tradingBotRepository.getTradePairs())
@@ -85,6 +87,9 @@ class DexTabBarBloc extends Bloc<DexTabBarEvent, DexTabBarState> {
     StopListeningToOrdersRequested event,
     Emitter<DexTabBarState> emit,
   ) async {
+    await _authorizationSubscription?.cancel();
+    _authorizationSubscription = null;
+
     await _myOrdersSubscription?.cancel();
     _myOrdersSubscription = null;
 
@@ -99,6 +104,9 @@ class DexTabBarBloc extends Bloc<DexTabBarEvent, DexTabBarState> {
     // Validate tabIndex to prevent out-of-bounds access
     final int validatedIndex = event.tabIndex.clamp(0, DexListType.values.length - 1).toInt();
     emit(state.copyWith(tabIndex: validatedIndex));
+    if (validatedIndex != 0 && _myOrdersSubscription != null) {
+      _tradingEntitiesBloc.refreshOnView();
+    }
   }
 
   void _onFilterChanged(FilterChanged event, Emitter<DexTabBarState> emit) {
@@ -113,16 +121,19 @@ class DexTabBarBloc extends Bloc<DexTabBarEvent, DexTabBarState> {
   }
 
   void _onMyOrdersUpdated(MyOrdersUpdated event, Emitter<DexTabBarState> emit) {
-    final ordersCount = event.myOrders.length;
-    emit(state.copyWith(ordersCount: ordersCount));
+    emit(state.copyWith(
+      ordersCount: _tradingEntitiesBloc.myOrders.length,
+      ordersStatus: _tradingEntitiesBloc.ordersStatus,
+    ));
   }
 
   void _onSwapsUpdated(SwapsUpdated event, Emitter<DexTabBarState> emit) {
-    final inProgressCount =
-        event.swaps.where((swap) => !swap.isCompleted).length;
-    final completedCount = event.swaps.where((swap) => swap.isCompleted).length;
+    final swaps = _tradingEntitiesBloc.swaps;
+    final completedCount = swaps.where((swap) => swap.isCompleted).length;
+    final inProgressCount = swaps.length - completedCount;
     emit(
       state.copyWith(
+        historyStatus: _tradingEntitiesBloc.historyStatus,
         inProgressCount: inProgressCount,
         completedCount: completedCount,
       ),

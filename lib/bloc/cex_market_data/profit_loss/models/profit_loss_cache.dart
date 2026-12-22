@@ -45,17 +45,30 @@ class ProfitLossCache extends Equatable
     bool hd,
     DateTime now,
   ) =>
+      profitLosses.isNotEmpty &&
+      matchesRecentHistory(asset, fiat, owner, hd, now);
+
+  /// A confirmed empty history is valid for totals, but has no points to plot.
+  bool matchesRecentHistory(
+    String asset,
+    String fiat,
+    String owner,
+    bool hd,
+    DateTime now,
+  ) =>
       coinId == asset &&
       fiatCoinId == fiat &&
       walletId == owner &&
       isHdWallet == hd &&
       !lastUpdated.isAfter(now) &&
       now.difference(lastUpdated) <= const Duration(days: 1) &&
-      profitLosses.isNotEmpty &&
       profitLosses.every(
         (item) =>
             item.coin == asset &&
             item.profitLoss.isFinite &&
+            item.myBalanceChange.isFinite &&
+            item.fiatPrice.value.isFinite &&
+            item.fiatPrice.value > 0 &&
             !item.timestamp.isAfter(now),
       );
 

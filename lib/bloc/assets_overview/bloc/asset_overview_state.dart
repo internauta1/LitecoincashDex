@@ -50,6 +50,9 @@ class PortfolioAssetsOverviewLoadSuccess extends AssetOverviewState {
   const PortfolioAssetsOverviewLoadSuccess({
     required this.selectedAssetIds,
     required this.requestedAssetCount,
+    this.inactiveAssetIds = const [],
+    this.unavailableAssetIds = const [],
+    this.testAssetIds = const [],
     required this.assetPortionPercentages,
     required this.totalInvestment,
     required this.totalValue,
@@ -65,12 +68,18 @@ class PortfolioAssetsOverviewLoadSuccess extends AssetOverviewState {
   final double? profitIncreasePercentage;
 
   final int requestedAssetCount;
+  final List<String> inactiveAssetIds;
+  final List<String> unavailableAssetIds;
+  final List<String> testAssetIds;
 
   int get assetsCount => selectedAssetIds.length;
 
   @override
   List<Object?> get props => [
     requestedAssetCount,
+    inactiveAssetIds,
+    unavailableAssetIds,
+    testAssetIds,
     selectedAssetIds,
     assetPortionPercentages,
     totalInvestment,

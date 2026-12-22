@@ -7,14 +7,6 @@ import 'package:web_dex/shared/utils/sorting.dart';
 import 'package:web_dex/views/dex/entities_list/history/history_list_header.dart';
 
 mixin SwapHistorySortingMixin {
-  bool areSwapsSame(List<Swap> newSwaps, List<Swap> oldSwaps) {
-    if (newSwaps.length != oldSwaps.length) {
-      return false;
-    }
-
-    return newSwaps.every((newSwap) => oldSwaps.contains(newSwap));
-  }
-
   List<Swap> sortSwaps(
     BuildContext context,
     List<Swap> swaps, {

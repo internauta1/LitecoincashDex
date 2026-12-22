@@ -38,6 +38,18 @@ final class _TradingWalletChanged implements Exception {
 /// button stays locked until a later swap snapshot resolves it.
 enum RecoverySubmissionStatus { idle, submitting, accepted, uncertain }
 
+/// An empty list is authoritative only after a successful read in this session.
+enum MarketReadStatus {
+  loading, ready, unavailable, stale;
+
+  String countLabel(int count) => switch (this) {
+    loading => '…',
+    unavailable => '—',
+    stale => count == 0 ? '—' : '$count*',
+    ready => '$count',
+  };
+}
+
 class TradingEntitiesBloc implements BlocBase {
   TradingEntitiesBloc(
     KomodoDefiSdk kdfSdk,
@@ -66,8 +78,11 @@ class TradingEntitiesBloc implements BlocBase {
   int _marketGeneration = DexNetworkSession.instance.generation;
   void _onMarketChanged() {
     final session = DexNetworkSession.instance;
-    if (!session.parallel || _closed || _marketGeneration == session.generation)
+    if (!session.parallel ||
+        _closed ||
+        _marketGeneration == session.generation) {
       return;
+    }
     _marketGeneration = session.generation;
     _authObservationEpoch++;
     _synchronizeWallet(_walletId, forceSessionChange: true);
@@ -75,7 +90,11 @@ class TradingEntitiesBloc implements BlocBase {
   }
 
   DateTime? _lastFetchAt;
-  bool _hasLoadedInitialSwaps = false;
+  Object? _activeRead;
+  MarketReadStatus _ordersStatus = MarketReadStatus.loading;
+  MarketReadStatus get ordersStatus => _ordersStatus;
+  MarketReadStatus _historyStatus = MarketReadStatus.loading;
+  MarketReadStatus get historyStatus => _historyStatus;
 
   /// Compound ID of the wallet every cached order, swap and in-flight mutation
   /// below belongs to. `null` means signed out, which disables every guard.
@@ -203,8 +222,11 @@ class TradingEntitiesBloc implements BlocBase {
     _walletId = walletId;
     _walletGeneration++;
     _fetchGeneration++;
-    _hasLoadedInitialSwaps = false;
+    _historyStatus = _ordersStatus = _authObservationUnavailable
+        ? MarketReadStatus.unavailable
+        : MarketReadStatus.loading;
     _lastFetchAt = null;
+    _activeRead = null;
     _cancelOrderInFlight.clear();
     _recoveryInFlight.clear();
     myOrders = [];
@@ -238,6 +260,17 @@ class TradingEntitiesBloc implements BlocBase {
 
   Future<void> fetch() async {
     if (_closed || _authObservationUnavailable) return;
+    // Explicit post-trade refreshes may supersede a poll. A tab change must
+    // never supersede either of them or invalidate their pending results.
+    final read = _activeRead = Object();
+    try {
+      await _fetchSnapshot();
+    } finally {
+      if (identical(_activeRead, read)) _activeRead = null;
+    }
+  }
+
+  Future<void> _fetchSnapshot() async {
     final observationEpoch = _authObservationEpoch;
     KdfUser? user;
     try {
@@ -247,6 +280,7 @@ class TradingEntitiesBloc implements BlocBase {
         // The daemon may still be coming online at login. Fail closed, but
         // allow a later poll to reverify the session if the auth stream is healthy.
         _synchronizeWallet(null, forceSessionChange: true);
+        _historyStatus = _ordersStatus = MarketReadStatus.unavailable;
       }
       return;
     }
@@ -257,38 +291,62 @@ class TradingEntitiesBloc implements BlocBase {
 
     final walletGeneration = _walletGeneration;
     final fetchGeneration = ++_fetchGeneration;
-    final loadInitialSwaps = !_hasLoadedInitialSwaps;
-    final fetchedOrders = await _myOrdersService.getOrders();
-    if (!_isCurrentWallet(currentWalletId, walletGeneration) ||
-        fetchGeneration != _fetchGeneration) {
-      return;
-    }
-    // A large swaps history must not delay the orders or their counter.
-    // A failed read is not proof that the order list is empty.
-    if (fetchedOrders != null) {
-      myOrders = fetchedOrders.where((o) => !wasCancelled(o.uuid)).toList();
-    }
-    final recentSwaps =
-        await getRecentSwaps(
-          MyRecentSwapsRequest(
-            limit: loadInitialSwaps ? _initialSwapsLimit : _refreshSwapsLimit,
-          ),
-        ) ??
-        <Swap>[];
+    bool current() => _isCurrentWallet(currentWalletId, walletGeneration) &&
+        fetchGeneration == _fetchGeneration;
 
-    // Both RPCs above are wallet-scoped by the daemon's current session, so a
-    // wallet change mid-fetch means this data describes a wallet we are no
-    // longer showing. Drop it rather than publishing it against the new one.
-    if (!_isCurrentWallet(currentWalletId, walletGeneration) ||
-        fetchGeneration != _fetchGeneration) {
-      return;
+    // Neither request depends on the other. Publish each result as it arrives,
+    // but never after a wallet change, network switch or a newer refresh.
+    Future<void> readOrders() async {
+      final result = await _readMarket(_myOrdersService.getOrders);
+      if (!current()) return;
+      if (result == null) {
+        _ordersStatus = _myOrders.isEmpty
+            ? MarketReadStatus.unavailable
+            : MarketReadStatus.stale;
+        _inMyOrders.add(_myOrders);
+        return;
+      }
+      _ordersStatus = MarketReadStatus.ready;
+      myOrders = result.where((o) => !wasCancelled(o.uuid)).toList();
     }
 
-    _hasLoadedInitialSwaps = true;
-    final mergedSwaps = _mergeSwaps(_swaps, recentSwaps);
-    swaps = mergedSwaps;
-    _reconcileRecoveryStatuses(mergedSwaps);
-    _lastFetchAt = fetchedOrders == null ? null : DateTime.now();
+    Future<void> readSwaps() async {
+      final initial = _historyStatus == MarketReadStatus.loading ||
+          _historyStatus == MarketReadStatus.unavailable;
+      final request = MyRecentSwapsRequest(
+        limit: initial ? _initialSwapsLimit : _refreshSwapsLimit,
+      );
+      final result = await _readMarket(() => getRecentSwaps(request));
+      if (!current()) return;
+      if (result == null) {
+        _historyStatus = _swaps.isEmpty
+            ? MarketReadStatus.unavailable
+            : MarketReadStatus.stale;
+        _inSwaps.add(_swaps);
+        return;
+      }
+      _historyStatus = MarketReadStatus.ready;
+      swaps = _mergeSwaps(_swaps, result).toList();
+      _reconcileRecoveryStatuses(_swaps);
+    }
+
+    await Future.wait([readOrders(), readSwaps()]);
+    if (!current()) return;
+    _lastFetchAt = _historyStatus == MarketReadStatus.ready &&
+            _ordersStatus == MarketReadStatus.ready
+        ? DateTime.now()
+        : null;
+  }
+
+  Future<T?> _readMarket<T>(Future<T?> Function() read) async {
+    try {
+      return await read().timeout(const Duration(seconds: 20));
+    } on Exception {
+      return null;
+    } on TypeError {
+      // A malformed order row must not stop the independent history read.
+      return null;
+    }
   }
 
   @override
@@ -304,6 +362,32 @@ class TradingEntitiesBloc implements BlocBase {
   }
 
   int? _pollGeneration;
+  bool get _readBusy =>
+      _activeRead != null || _pollGeneration == _walletGeneration;
+
+  /// On entry, keep the current rows on screen and recheck an older snapshot
+  /// without waiting for the background timer. Reuse very recent successes.
+  void refreshOnView() {
+    if (_closed || _walletId == null || _authObservationUnavailable || _readBusy) {
+      return;
+    }
+    final last = _lastFetchAt;
+    if (last != null &&
+        DateTime.now().difference(last) < const Duration(seconds: 2)) {
+      return;
+    }
+    // A previous zero is not a fresh result. Keep any non-empty list visible
+    // while the other tab can show its own independent loading indicator.
+    if (_myOrders.isEmpty && _ordersStatus != MarketReadStatus.loading) {
+      _ordersStatus = MarketReadStatus.loading;
+      _inMyOrders.add(_myOrders);
+    }
+    if (_swaps.isEmpty && _historyStatus != MarketReadStatus.loading) {
+      _historyStatus = MarketReadStatus.loading;
+      _inSwaps.add(_swaps);
+    }
+    unawaited(_poll());
+  }
 
   void runUpdate() {
     if (_closed || timer != null) return;
@@ -315,7 +399,7 @@ class TradingEntitiesBloc implements BlocBase {
 
   Future<void> _poll() async {
     final generation = _walletGeneration;
-    if (_closed || _pollGeneration == generation) return;
+    if (_closed || _readBusy) return;
     _pollGeneration = generation;
     try {
       await fetch();

@@ -18,9 +18,9 @@ enum MarketMakerBotTabType implements ITabTypeEnum {
       case orders:
         return '${LocaleKeys.orders.tr()} (${bloc.tradeBotOrdersCount})';
       case inProgress:
-        return '${LocaleKeys.inProgress.tr()} (${bloc.inProgressCount})';
+        return '${LocaleKeys.inProgress.tr()} (${bloc.progressLabel})';
       case history:
-        return '${LocaleKeys.history.tr()} (${bloc.completedCount})';
+        return '${LocaleKeys.history.tr()} (${bloc.historyLabel})';
     }
   }
 

@@ -156,7 +156,7 @@ class _TakerOrderConfirmationState extends State<TakerOrderConfirmation> {
                 : () => _startSwap(context),
             text: tradingEnabled
                 ? LocaleKeys.confirm.tr()
-                : LocaleKeys.tradingDisabled.tr(),
+                : disabledTradingMessage(LocaleKeys.tradingDisabled.tr()),
           ),
         );
       },

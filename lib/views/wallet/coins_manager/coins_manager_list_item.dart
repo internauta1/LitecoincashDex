@@ -1,6 +1,9 @@
 import 'package:app_theme/app_theme.dart';
+import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:web_dex/bloc/coins_bloc/coins_bloc.dart';
+import 'package:web_dex/generated/codegen_loader.g.dart';
 import 'package:web_dex/model/coin.dart';
 import 'package:web_dex/model/coin_type.dart';
 import 'package:web_dex/bloc/settings/settings_bloc.dart';
@@ -50,6 +53,52 @@ class CoinsManagerListItem extends StatelessWidget {
   }
 
   String get _protocolText => coin.typeName;
+}
+
+/// A saved selection can outlive a failed activation. Keep the switch tied to
+/// the saved preference and show the wallet's actual connection separately.
+class SelectedAssetStatus extends StatelessWidget {
+  const SelectedAssetStatus({
+    required this.assetId,
+    required this.child,
+    super.key,
+  });
+
+  final String assetId;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final status = context.select(
+      (CoinsBloc bloc) => bloc.state.walletCoins[assetId]?.state,
+    );
+    if (status == CoinState.active) return child;
+    final connecting = status == CoinState.activating;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        child,
+        const SizedBox(height: 4),
+        Text(
+          connecting
+              ? LocaleKeys.inProgress.tr()
+              : LocaleKeys.privateKeyExportUnavailableBadge.tr(),
+          key: ValueKey('asset-status-$assetId'),
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+            color: connecting ? null : Theme.of(context).colorScheme.error,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+Widget _coinLabel(Coin coin, {required bool showStatus}) {
+  final label = CoinItem(coin: coin, size: CoinItemSize.large);
+  return showStatus
+      ? SelectedAssetStatus(assetId: coin.id.id, child: label)
+      : label;
 }
 
 class _CoinsManagerListItemDesktop extends StatelessWidget {
@@ -102,7 +151,7 @@ class _CoinsManagerListItemDesktop extends StatelessWidget {
             ),
             Expanded(
               flex: 2,
-              child: CoinItem(coin: coin, size: CoinItemSize.large),
+              child: _coinLabel(coin, showStatus: isAddAssets && isSelected),
             ),
             Expanded(
               flex: isAddAssets ? 2 : 1,
@@ -251,7 +300,7 @@ class _CoinsManagerListItemMobile extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             Expanded(
-              child: CoinItem(coin: coin, size: CoinItemSize.large),
+              child: _coinLabel(coin, showStatus: isAddAssets && isSelected),
             ),
             if (!isAddAssets)
               Column(

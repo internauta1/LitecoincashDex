@@ -52,7 +52,7 @@ class MakerFormTradeButton extends StatelessWidget {
                     ? 'Use DOC / MARTY'
                     : isTradingEnabled
                     ? LocaleKeys.makeOrder.tr()
-                    : LocaleKeys.tradingDisabled.tr();
+                    : disabledTradingMessage(LocaleKeys.tradingDisabled.tr());
 
                 return StreamBuilder<bool>(
                   initialData: makerFormBloc.inProgress,

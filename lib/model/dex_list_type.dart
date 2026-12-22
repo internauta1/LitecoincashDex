@@ -19,11 +19,11 @@ enum DexListType implements ITabTypeEnum {
       case swap:
         return LocaleKeys.swap.tr();
       case orders:
-        return '${LocaleKeys.orders.tr()}${isMobile ? '' : ' (${bloc.ordersCount})'}';
+        return '${LocaleKeys.orders.tr()}${isMobile ? '' : ' (${bloc.orderLabel})'}';
       case inProgress:
-        return '${LocaleKeys.inProgress.tr()}${isMobile ? '' : ' (${bloc.inProgressCount})'}';
+        return '${LocaleKeys.inProgress.tr()}${isMobile ? '' : ' (${bloc.progressLabel})'}';
       case history:
-        return '${LocaleKeys.history.tr()}${isMobile ? '' : ' (${bloc.completedCount})'}';
+        return '${LocaleKeys.history.tr()}${isMobile ? '' : ' (${bloc.historyLabel})'}';
     }
   }
 

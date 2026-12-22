@@ -96,7 +96,7 @@ class Swap extends Equatable {
 
   bool get isCompleted => events.any(
     (e) =>
-        e.event.type == successEvents.last ||
+        (successEvents.isNotEmpty && e.event.type == successEvents.last) ||
         errorEvents.contains(e.event.type),
   );
 

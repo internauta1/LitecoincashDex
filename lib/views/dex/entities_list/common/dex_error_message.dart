@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:web_dex/generated/codegen_loader.g.dart';
 
 class DexErrorMessage extends StatelessWidget {
-  const DexErrorMessage();
+  const DexErrorMessage({super.key, this.message});
+
+  final String? message;
 
   @override
   Widget build(BuildContext context) {
@@ -12,7 +14,7 @@ class DexErrorMessage extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(12, 70, 12, 70),
       alignment: Alignment.topCenter,
       child: Text(
-        LocaleKeys.dexErrorMessage.tr(),
+        message ?? LocaleKeys.dexErrorMessage.tr(),
         style: TextStyle(color: themeData.colorScheme.error),
       ),
     );

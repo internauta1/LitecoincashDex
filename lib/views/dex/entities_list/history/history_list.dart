@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:komodo_ui_kit/komodo_ui_kit.dart';
@@ -17,12 +18,12 @@ import 'swap_history_sort_mixin.dart';
 
 class HistoryList extends StatefulWidget {
   const HistoryList({
-    Key? key,
+    super.key,
     this.filter,
     required this.onItemClick,
     this.entitiesFilterData,
     this.onFilterChange,
-  }) : super(key: key);
+  });
 
   final bool Function(Swap)? filter;
   final Function(Swap) onItemClick;
@@ -47,32 +48,58 @@ class _HistoryListState extends State<HistoryList>
 
   List<Swap> _unprocessedSwaps = [];
 
-  String? error;
-  bool _hasReceivedData = false;
+  MarketReadStatus _status = MarketReadStatus.loading;
+
   @override
   void initState() {
     super.initState();
+    final bloc = context.read<TradingEntitiesBloc>();
+    // The broadcast stream does not replay the data already used by the tab
+    // counter. Read that same session-scoped snapshot on the very first frame.
+    _swapsSubscription = bloc.outSwaps.listen((_) {
+      if (_status == bloc.historyStatus &&
+          listEquals(_unprocessedSwaps, bloc.swaps)) {
+        return;
+      }
+      setState(() => _readHistory(bloc));
+    });
+    _readHistory(bloc);
+  }
 
-    _swapsSubscription = listenForSwaps();
+  void _readHistory(TradingEntitiesBloc bloc) {
+    _status = bloc.historyStatus;
+    _unprocessedSwaps = bloc.swaps;
+    _processSwapFilters();
   }
 
   @override
   Widget build(BuildContext context) {
-    if (error != null) {
-      return const DexErrorMessage();
+    if (_status == MarketReadStatus.unavailable) {
+      return const DexErrorMessage(
+        message: 'Swap history is unavailable. Retrying automatically.',
+      );
     }
 
-    if (!_hasReceivedData) {
+    if (_status == MarketReadStatus.loading) {
       return const Center(child: UiSpinner(width: 26, height: 26));
     }
 
     if (_processedSwaps.isEmpty) {
-      return const DexEmptyList();
+      if (_status == MarketReadStatus.stale) {
+        return const DexErrorMessage(message: 'Could not refresh swap history. Retrying automatically.');
+      }
+      return DexEmptyList(
+        testProfileItem: _unprocessedSwaps.any((swap) => swap.isCompleted)
+            ? null
+            : 'completed swaps',
+      );
     }
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (_status == MarketReadStatus.stale)
+          const Text('Showing the last swap history. Retrying automatically.'),
         if (!isMobile)
           HistoryListHeader(sortData: _sortData, onSortChange: _onSortChange),
         Expanded(
@@ -106,34 +133,19 @@ class _HistoryListState extends State<HistoryList>
   void _onSortChange(SortData<HistoryListSortType> sortData) {
     setState(() {
       _sortData = sortData;
+      _processSwapFilters();
     });
-    _processSwapFilters(_unprocessedSwaps);
   }
 
-  StreamSubscription<List<Swap>> listenForSwaps() {
-    final tradingEntitiesBloc = RepositoryProvider.of<TradingEntitiesBloc>(
-      context,
+  void _processSwapFilters() {
+    if (_status == MarketReadStatus.loading ||
+        _status == MarketReadStatus.unavailable) {
+      _processedSwaps = [];
+      return;
+    }
+    Iterable<Swap> completedSwaps = _unprocessedSwaps.where(
+      (swap) => swap.isCompleted,
     );
-    return tradingEntitiesBloc.outSwaps
-        .where((swaps) {
-          final didSwapsChange =
-              !_hasReceivedData || !areSwapsSame(swaps, _unprocessedSwaps);
-
-          _unprocessedSwaps = swaps;
-
-          return didSwapsChange;
-        })
-        .listen(
-          _processSwapFilters,
-          onError: (e) {
-            setState(() => error = e.toString());
-          },
-          cancelOnError: false,
-        );
-  }
-
-  void _processSwapFilters(List<Swap> swaps) {
-    Iterable<Swap> completedSwaps = swaps.where((swap) => swap.isCompleted);
 
     if (widget.filter != null) {
       completedSwaps = completedSwaps.where(widget.filter!);
@@ -145,11 +157,7 @@ class _HistoryListState extends State<HistoryList>
         ? applyFiltersForSwap(completedSwaps.toList(), entitiesFilterData)
         : completedSwaps.toList();
 
-    setState(() {
-      error = null;
-      _hasReceivedData = true;
-      _processedSwaps = sortSwaps(context, filteredSwaps, sortData: _sortData);
-    });
+    _processedSwaps = sortSwaps(context, filteredSwaps, sortData: _sortData);
   }
 
   @override
@@ -161,13 +169,14 @@ class _HistoryListState extends State<HistoryList>
         oldWidget.entitiesFilterData != widget.entitiesFilterData;
 
     if (didFiltersChange) {
-      _processSwapFilters(_unprocessedSwaps);
+      _processSwapFilters();
     }
   }
 
   @override
   void dispose() {
     _swapsSubscription?.cancel();
+    _mainScrollController.dispose();
     super.dispose();
   }
 }

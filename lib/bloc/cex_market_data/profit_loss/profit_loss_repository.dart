@@ -8,6 +8,7 @@ import 'package:komodo_persistence_layer/komodo_persistence_layer.dart';
 import 'package:logging/logging.dart';
 import 'package:web_dex/bloc/cex_market_data/cache_constants.dart';
 import 'package:web_dex/bloc/cex_market_data/charts.dart';
+import 'package:web_dex/bloc/cex_market_data/common/chart_coverage.dart';
 import 'package:web_dex/bloc/cex_market_data/mockup/performance_mode.dart';
 import 'package:web_dex/bloc/cex_market_data/profit_loss/demo_profit_loss_repository.dart';
 import 'package:web_dex/bloc/cex_market_data/profit_loss/models/adapters/adapters.dart';
@@ -100,8 +101,9 @@ class ProfitLossRepository {
           walletId,
           user.isHd,
           DateTime.now(),
-        ))
+        )) {
       return null;
+    }
     return entry.profitLosses;
   }
 
@@ -145,7 +147,7 @@ class ProfitLossRepository {
     final currentUser = await _sdk.auth.currentUser;
     userStopwatch.stop();
 
-    if (currentUser == null) {
+    if (currentUser == null || currentUser.walletId.name != walletId) {
       _log.warning('No current user found when fetching profit/loss');
       methodStopwatch.stop();
       throw StateError('Transaction history requires an active session');
@@ -165,10 +167,16 @@ class ProfitLossRepository {
       );
       final ProfitLossCache? profitLossCache = await _profitLossCacheProvider
           .get(compoundKey);
-      final bool cacheExists = profitLossCache != null;
       cacheStopwatch.stop();
 
-      if (cacheExists) {
+      if (profitLossCache != null &&
+          profitLossCache.matchesRecentHistory(
+            coinId.id,
+            fiatCoinId,
+            walletId,
+            currentUser.isHd,
+            DateTime.now(),
+          )) {
         _log.fine(
           'ProfitLossCache hit for ${coinId.id} in $fiatCoinId for wallet $walletId '
           'in ${cacheStopwatch.elapsedMilliseconds}ms, '
@@ -204,6 +212,17 @@ class ProfitLossRepository {
       );
       final existingCache = await _profitLossCacheProvider.get(compoundKey);
       if (existingCache != null && existingCache.profitLosses.isNotEmpty) {
+        // A temporary empty response must neither erase a known history nor
+        // resurrect an expired one as a current result.
+        if (!useCache || !existingCache.matchesRecentChart(
+          coinId.id,
+          fiatCoinId,
+          walletId,
+          currentUser.isHd,
+          DateTime.now(),
+        )) {
+          throw ChartIssue.history;
+        }
         _log.fine(
           'Keeping existing non-empty cache for ${coinId.id} '
           '(${existingCache.profitLosses.length} entries) '

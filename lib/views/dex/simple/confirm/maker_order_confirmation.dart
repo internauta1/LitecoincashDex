@@ -157,7 +157,7 @@ class _MakerOrderConfirmationState extends State<MakerOrderConfirmation> {
         onPressed: _inProgress || !tradingEnabled ? null : _startSwap,
         text: tradingEnabled
             ? LocaleKeys.confirm.tr()
-            : LocaleKeys.tradingDisabled.tr(),
+            : disabledTradingMessage(LocaleKeys.tradingDisabled.tr()),
       ),
     );
   }

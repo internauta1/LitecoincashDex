@@ -4,6 +4,8 @@ class DexTabBarState extends Equatable {
   const DexTabBarState({
     required this.tabIndex,
     required this.filters,
+    this.ordersStatus = MarketReadStatus.loading,
+    this.historyStatus = MarketReadStatus.loading,
     required this.ordersCount,
     required this.inProgressCount,
     required this.completedCount,
@@ -13,6 +15,8 @@ class DexTabBarState extends Equatable {
   const DexTabBarState.initial()
       : tabIndex = 0,
         filters = const {},
+        ordersStatus = MarketReadStatus.loading,
+        historyStatus = MarketReadStatus.loading,
         ordersCount = 0,
         inProgressCount = 0,
         completedCount = 0,
@@ -20,6 +24,12 @@ class DexTabBarState extends Equatable {
 
   final int tabIndex;
   final Map<ITabTypeEnum, TradingEntitiesFilter?> filters;
+  final MarketReadStatus ordersStatus;
+  final MarketReadStatus historyStatus;
+  String get orderLabel => ordersStatus.countLabel(ordersCount);
+  String get progressLabel => historyStatus.countLabel(inProgressCount);
+  String get historyLabel => historyStatus.countLabel(completedCount);
+
   final int ordersCount;
   final int inProgressCount;
   final int completedCount;
@@ -28,6 +38,8 @@ class DexTabBarState extends Equatable {
   DexTabBarState copyWith({
     int? tabIndex,
     Map<ITabTypeEnum, TradingEntitiesFilter?>? filters,
+    MarketReadStatus? ordersStatus,
+    MarketReadStatus? historyStatus,
     int? ordersCount,
     int? inProgressCount,
     int? completedCount,
@@ -36,6 +48,8 @@ class DexTabBarState extends Equatable {
     return DexTabBarState(
       tabIndex: tabIndex ?? this.tabIndex,
       filters: filters ?? this.filters,
+      ordersStatus: ordersStatus ?? this.ordersStatus,
+      historyStatus: historyStatus ?? this.historyStatus,
       ordersCount: ordersCount ?? this.ordersCount,
       inProgressCount: inProgressCount ?? this.inProgressCount,
       completedCount: completedCount ?? this.completedCount,
@@ -47,6 +61,8 @@ class DexTabBarState extends Equatable {
   List<Object?> get props => [
         tabIndex,
         filters,
+        ordersStatus,
+        historyStatus,
         ordersCount,
         inProgressCount,
         completedCount,

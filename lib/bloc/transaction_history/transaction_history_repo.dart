@@ -16,8 +16,27 @@ class SdkTransactionHistoryRepository implements TransactionHistoryRepo {
   final KomodoDefiSdk _sdk;
   final Logger _logger = Logger('SdkTransactionHistoryRepository');
 
+  // The overview and the two charts start together. Share only the pending
+  // page, never a result across logins (even into the same wallet).
+  final _pending =
+      <(AuthSessionContext, AssetId, String?), Future<List<Transaction>>>{};
+
   @override
   Future<List<Transaction>?> fetch(AssetId assetId, {String? fromId}) async {
+    final session = await _sdk.auth.captureSessionContext();
+    _sdk.auth.ensureSessionContextCurrent(session);
+    final key = (session, assetId, fromId);
+    final read = _pending.putIfAbsent(key, () => _readPage(assetId, fromId));
+    try {
+      final result = await read;
+      _sdk.auth.ensureSessionContextCurrent(session);
+      return List<Transaction>.of(result);
+    } finally {
+      if (identical(_pending[key], read)) _pending.remove(key);
+    }
+  }
+
+  Future<List<Transaction>> _readPage(AssetId assetId, String? fromId) async {
     final asset = _sdk.assets.available[assetId];
     if (asset == null) {
       throw TransactionFetchException('Asset $assetId not found');
@@ -37,11 +56,17 @@ class SdkTransactionHistoryRepository implements TransactionHistoryRepo {
       );
       return transactionHistory.transactions;
     } catch (e) {
-      if (e is WalletChangedDisconnectException) rethrow;
-      _logger.warning('Transaction history request failed');
+      if (e is WalletChangedDisconnectException || e is AuthException) rethrow;
+      // Only fixed classifications, never provider bodies, URLs or addresses.
+      final failure = e is HistoryProviderException ? e : null;
+      final reason = failure?.reason.name ?? 'local';
+      final status = failure?.statusCode;
+      _logger.warning(
+        'Transaction history request failed ($reason${status == null ? '' : ', HTTP $status'})',
+      );
       throw TransactionFetchException(
         'Transaction history is unavailable. Try again later.',
-        providerFailure: e is HistoryProviderException ? e : null,
+        providerFailure: failure,
       );
     }
   }
